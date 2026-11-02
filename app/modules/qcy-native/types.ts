@@ -75,7 +75,7 @@ export type CreateBondResult = { started: boolean; transport: "bredr" | "auto" }
 
 /**
  * `unavailable` or `denied`: Android blocked the hidden API, so send the user to
- * `openBluetoothSettings()`. Success is only known from `profileConnectionState`.
+ * `classicBluetooth.openSettings()`. Success is only known from `profileConnectionState`.
  */
 export type HiddenCallResult = "requested" | "rejected" | "denied" | "unavailable";
 
@@ -153,6 +153,12 @@ export type QcyEvents = {
   periodicTick(): void;
   /** A button on the ongoing notification. Dropped, not queued, when no listener is attached. */
   notificationAction(event: NotificationAction): void;
+  /** The phone's clock was set or its time zone changed. Daylight saving sends neither. */
+  timeChanged(): void;
+  /** The bound buds are advertising with no link up. Only with Buds ready on, at most once a minute. */
+  budsNearby(): void;
+  /** A Bluetooth link came up, classic or LE. Dropped, not queued, when no listener is attached. */
+  bluetoothLinkUp(event: { address: string }): void;
 };
 
 /** Long-lived work to run while the service is up. Runs in the app's normal JS runtime. */

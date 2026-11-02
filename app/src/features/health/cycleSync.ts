@@ -7,7 +7,8 @@ import { withTimeout } from "@/lib/withTimeout";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { settingsTableStorage } from "@/store/persist";
+import { ensureHydrated } from "@/store/hydration";
+import { resetsWithDatabase, settingsTableStorage } from "@/store/persist";
 import { useProfileStore } from "@/store/profile";
 
 import { cycleAvailable, localMidnightSeconds } from "./model/cycle";
@@ -20,6 +21,8 @@ const usePending = create<{ pending: boolean }>()(
     storage: settingsTableStorage,
   }),
 );
+
+resetsWithDatabase(usePending);
 
 /** True when the watch took it. Nothing reaches the watch unless the profile has cycle tracking. */
 export async function pushCycle(cycle: MenstrualCycleRow): Promise<boolean> {
@@ -48,6 +51,8 @@ export async function saveCycle(cycle: MenstrualCycleRow): Promise<boolean> {
 
 /** Call when the watch connects or the profile changes. Anything held back stays pending. */
 export async function flushCycle(): Promise<void> {
+  // On a reconnect with no screen open, nothing else has read these yet.
+  await Promise.all([ensureHydrated(usePending), ensureHydrated(useProfileStore)]);
   if (!cycleAvailable(useProfileStore.getState().gender)) return;
   if (!usePending.getState().pending) return;
   const cycle = await (await getRepos()).menstrual.get();

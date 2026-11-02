@@ -26,7 +26,13 @@ import {
 import { useLiveQuery } from "@/db/hooks";
 import { OfflineNote } from "@/features/devices/DeviceLink";
 import type { Repositories } from "@/db";
-import { maxHeartRate } from "@/health";
+import {
+  activityFromDays,
+  hrBandEdges,
+  maxHeartRate,
+  STRESS_BAND_EDGES,
+  vitalSummary,
+} from "@/health";
 import { ageOf, useDeviceStore, useProfileStore, useSettingsStore, useWatchStore } from "@/store";
 import { motion, space, useTheme } from "@/theme";
 
@@ -64,29 +70,51 @@ const TABLES: Record<MetricKey, readonly string[]> = {
   sleep: ["sleep_sessions", "sleep_stages"],
 };
 
+/** Raw rows for a day only. Weeks and months are reduced in SQL, one row per day. */
 async function readMetric(
   metric: MetricKey,
+  kind: PeriodKind,
   r: Repositories,
   from: string,
   to: string,
   today: string,
+  maxRate: number,
 ): Promise<MetricData> {
+  const raw = kind === "day";
   switch (metric) {
     case "steps":
     case "calories": {
-      const [rows, stored] = await Promise.all([
-        r.health.steps(from, to),
+      const [input, stored] = await Promise.all([
+        raw
+          ? r.health.steps(from, to).then((rows) => ({ rows }))
+          : r.health
+              .activityDays(from, to)
+              .then((rows) => ({ days: activityFromDays(rows, from, to) })),
         today >= from && today <= to ? r.health.dailyTotal(today) : null,
       ]);
-      const total = todayActivity(null, stored, []);
-      return { metric, input: { rows, todayTotal: total } };
+      return { metric, input: { ...input, todayTotal: todayActivity(null, stored, []) } };
     }
     case "heart":
-      return { metric, samples: await r.health.heartRates(from, to) };
+      return {
+        metric,
+        source: raw
+          ? await r.health.heartRates(from, to)
+          : vitalSummary(await r.health.heartRateDays(from, to, hrBandEdges(maxRate)), from, to),
+      };
     case "spo2":
-      return { metric, samples: await r.health.oxygen(from, to) };
+      return {
+        metric,
+        source: raw
+          ? await r.health.oxygen(from, to)
+          : vitalSummary(await r.health.oxygenDays(from, to), from, to),
+      };
     case "stress":
-      return { metric, samples: await r.health.stress(from, to) };
+      return {
+        metric,
+        source: raw
+          ? await r.health.stress(from, to)
+          : vitalSummary(await r.health.stressDays(from, to, STRESS_BAND_EDGES), from, to),
+      };
     case "sleep":
       return { metric, sessions: await r.health.sleep(from, to, { includeNaps: true }) };
   }
@@ -201,10 +229,11 @@ export function MetricDetail({ metric }: { metric: MetricKey }) {
   const birthDate = useProfileStore((s) => s.birthDate);
   const units = useSettingsStore((s) => s.units);
   const clock24h = useSettingsStore((s) => s.clock24h);
+  const weekStart = useSettingsStore((s) => s.weekStart);
   const bound = useDeviceStore((s) => s.watch.bound !== null);
   const summary = summaryForToday(
     useWatchStore((s) => s.summary),
-    useDeviceStore((s) => s.lastSyncAt),
+    useWatchStore((s) => s.summaryDay),
     today,
   );
   const [kind, setKind] = useState<PeriodKind>("day");
@@ -212,12 +241,14 @@ export function MetricDetail({ metric }: { metric: MetricKey }) {
   const [selected, setSelected] = useState<number | null>(null);
   const picker = useOpen();
 
-  const period = periodOf(kind, anchor);
-  const data = useLiveQuery(TABLES[metric], `${metric}-${period.from}-${period.to}-${today}`, (r) =>
-    readMetric(metric, r, period.from, period.to, today),
+  const period = periodOf(kind, anchor, weekStart);
+  const maxRate = maxHeartRate(ageOf(birthDate, Number(today.slice(0, 4))));
+  const data = useLiveQuery(
+    TABLES[metric],
+    `${metric}-${kind}-${period.from}-${period.to}-${today}-${maxRate}`,
+    (r) => readMetric(metric, kind, r, period.from, period.to, today, maxRate),
   );
 
-  const maxRate = maxHeartRate(ageOf(birthDate, Number(today.slice(0, 4))));
   const ctx: ViewContext = { kind, period, today, units, clock24h, maxHeartRate: maxRate };
   const stage = stageColors(palette.sleep, colors.textMuted);
   const withLive =
@@ -249,10 +280,10 @@ export function MetricDetail({ metric }: { metric: MetricKey }) {
       <OfflineNote />
       <SegmentedControl options={PERIOD_OPTIONS} value={kind} onChange={changePeriod} />
       <Pager
-        label={periodLabel(kind, anchor, today)}
+        label={periodLabel(kind, anchor, today, weekStart)}
         onPrevious={() => go(-1)}
         onNext={() => go(1)}
-        canGoNext={canGoForward(kind, anchor, today)}
+        canGoNext={canGoForward(kind, anchor, today, weekStart)}
         onLabelPress={picker.show}
       />
       {!view || !hero ? (

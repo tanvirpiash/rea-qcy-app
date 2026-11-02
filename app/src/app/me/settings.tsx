@@ -1,12 +1,13 @@
 import { useRouter } from "expo-router";
-import { BatteryCharging, Eraser, Power, Trash2 } from "lucide-react-native";
+import { BatteryCharging, CalendarDays, Eraser, Power, Trash2 } from "lucide-react-native";
+import { useState } from "react";
 
 import { queryClient } from "@/cloud";
 import {
   Card,
   confirm,
-  ErrorScreen,
   ListRow,
+  OptionSheet,
   Screen,
   SegmentedControl,
   SwitchRow,
@@ -17,11 +18,9 @@ import {
 import { getRepos } from "@/db";
 import { getDeviceManager } from "@/devices";
 import { AppLockSettings } from "@/features/lock/AppLockSettings";
-import { useHealthPrefs } from "@/features/health/store";
+import type { WeekStart } from "@/health";
 import { haptic } from "@/lib/haptics";
 import { useDeviceStore, useSettingsStore } from "@/store";
-
-export const ErrorBoundary = ErrorScreen;
 
 const APPEARANCE = [
   { value: "system", label: "System" },
@@ -29,11 +28,23 @@ const APPEARANCE = [
   { value: "dark", label: "Dark" },
 ] as const;
 
+const WEEK_START_OPTIONS: readonly { value: WeekStart; label: string }[] = [
+  { value: 6, label: "Saturday" },
+  { value: 0, label: "Sunday" },
+  { value: 1, label: "Monday" },
+  { value: 2, label: "Tuesday" },
+  { value: 3, label: "Wednesday" },
+  { value: 4, label: "Thursday" },
+  { value: 5, label: "Friday" },
+];
+
 export default function AppSettings() {
   const router = useRouter();
   const autoStart = useSettingsStore((s) => s.autoStart);
   const appearance = useSettingsStore((s) => s.appearance);
+  const weekStart = useSettingsStore((s) => s.weekStart);
   const update = useSettingsStore((s) => s.update);
+  const [choosingWeekStart, setChoosingWeekStart] = useState(false);
 
   const clearCache = async () => {
     const yes = await confirm({
@@ -44,9 +55,6 @@ export default function AppSettings() {
     if (!yes) return;
     queryClient.clear();
     update({ seenGuides: [] });
-    useHealthPrefs.getState().update({
-      goalFlags: { steps: false, calories: false, distance: false },
-    });
     haptic.success();
     toast("Cache cleared");
   };
@@ -84,6 +92,14 @@ export default function AppSettings() {
           />
         </Labeled>
       </Card>
+      <Section>
+        <ListRow
+          title="Start of week"
+          value={WEEK_START_OPTIONS.find((option) => option.value === weekStart)?.label}
+          icon={CalendarDays}
+          onPress={() => setChoosingWeekStart(true)}
+        />
+      </Section>
       <AppLockSettings />
       <Section>
         <SwitchRow
@@ -107,6 +123,8 @@ export default function AppSettings() {
       </Section>
       <Section>
         <ListRow title="Clear cache" icon={Eraser} onPress={() => void clearCache()} />
+      </Section>
+      <Section title="Danger zone">
         <ListRow
           title="Delete health history"
           icon={Trash2}
@@ -114,6 +132,14 @@ export default function AppSettings() {
           onPress={() => void deleteHistory()}
         />
       </Section>
+      <OptionSheet
+        visible={choosingWeekStart}
+        title="Start of week"
+        options={WEEK_START_OPTIONS}
+        value={weekStart}
+        onSelect={(value) => update({ weekStart: value })}
+        onClose={() => setChoosingWeekStart(false)}
+      />
     </Screen>
   );
 }

@@ -58,6 +58,7 @@ class QcyNotificationListener : NotificationListenerService() {
     if ((title.isEmpty() && text.isEmpty()) || dedupe.isDuplicate(sbn, title, text)) {
       return
     }
+    QcyForegroundService.holdHandoffLock(this)
     QcyEvents.emit(
       QcyEvents.NOTIFICATION,
       mapOf(

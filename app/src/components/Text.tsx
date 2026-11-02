@@ -2,7 +2,7 @@ import { Text as RNText, type TextProps as RNTextProps } from "react-native";
 
 import { font, type TypeVariant, type as typeScale, useTheme } from "../theme";
 
-/** `faint` is below 4.5:1: only for hints beside a readable label. */
+/** `faint` passes 4.5:1 but only just: for hints beside a label, not text to rely on. */
 export type TextTone = "text" | "muted" | "faint" | "accent" | "danger" | "onAccent";
 
 export interface TextProps extends RNTextProps {

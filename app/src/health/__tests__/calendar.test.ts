@@ -4,41 +4,76 @@ import {
   addDays,
   calendarRange,
   dayOfWeek,
+  DEFAULT_WEEK_START,
   fromCalendar,
   last8Weeks,
-  WEEK_ORDER,
-  WEEK_START,
+  WEEK_STARTS,
+  type WeekStart,
   weekOf,
+  weekOrder,
 } from "../calendar";
 
-describe("weeks run Saturday to Friday", () => {
-  test("one constant sets the start", () => {
-    expect(WEEK_START).toBe(6);
-    expect(WEEK_ORDER).toEqual([6, 0, 1, 2, 3, 4, 5]);
+const daysApart = (from: string, to: string) => calendarRange(from, to).length - 1;
+
+describe("the week start is a choice", () => {
+  test("any day, and Saturday by default", () => {
+    expect(WEEK_STARTS).toEqual([6, 0, 1, 2, 3, 4, 5]);
+    expect(DEFAULT_WEEK_START).toBe(6);
   });
 
-  test("the Friday and Saturday boundary", () => {
-    // 2026-10-30 is a Friday, the 31st a Saturday.
-    expect(fromCalendar("20261030").getDay()).toBe(5);
-    expect(fromCalendar("20261031").getDay()).toBe(6);
-    expect(weekOf("20261030")).toEqual({ from: "20261024", to: "20261030" });
-    expect(weekOf("20261031")).toEqual({ from: "20261031", to: "20261106" });
-    expect(dayOfWeek("20261031")).toBe(0);
-    expect(dayOfWeek("20261030")).toBe(6);
+  test("the order a week is shown in", () => {
+    expect(weekOrder(6)).toEqual([6, 0, 1, 2, 3, 4, 5]);
+    expect(weekOrder(0)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(weekOrder(1)).toEqual([1, 2, 3, 4, 5, 6, 0]);
   });
 
-  test("across months and years", () => {
+  // Fri 30 Oct, Sat 31 Oct, Sun 1 Nov and Mon 2 Nov 2026.
+  const boundaries: [WeekStart, string, string, string, number][] = [
+    [6, "20261030", "20261024", "20261030", 6],
+    [6, "20261031", "20261031", "20261106", 0],
+    [6, "20261101", "20261031", "20261106", 1],
+    [6, "20261102", "20261031", "20261106", 2],
+    [0, "20261030", "20261025", "20261031", 5],
+    [0, "20261031", "20261025", "20261031", 6],
+    [0, "20261101", "20261101", "20261107", 0],
+    [0, "20261102", "20261101", "20261107", 1],
+    [1, "20261030", "20261026", "20261101", 4],
+    [1, "20261031", "20261026", "20261101", 5],
+    [1, "20261101", "20261026", "20261101", 6],
+    [1, "20261102", "20261102", "20261108", 0],
+  ];
+
+  test.each(boundaries)("week start %d: %s", (weekStart, day, from, to, position) => {
+    expect(weekOf(day, weekStart)).toEqual({ from, to });
+    expect(dayOfWeek(day, weekStart)).toBe(position);
+  });
+
+  test("the four days really are Friday to Monday", () => {
+    expect(
+      ["20261030", "20261031", "20261101", "20261102"].map((day) => fromCalendar(day).getDay()),
+    ).toEqual([5, 6, 0, 1]);
+  });
+
+  test.each([
+    [6 as const, "20261226", "20270101", "20270102", "20270108"],
+    [0 as const, "20261227", "20270102", "20270103", "20270109"],
+    [1 as const, "20261228", "20270103", "20270104", "20270110"],
+  ])("week start %d across months and years", (weekStart, from, to, nextFrom, nextTo) => {
     // 1 Jan 2027 is a Friday.
-    expect(weekOf("20270101")).toEqual({ from: "20261226", to: "20270101" });
-    expect(weekOf("20270102")).toEqual({ from: "20270102", to: "20270108" });
+    expect(weekOf("20270101", weekStart)).toEqual({ from, to });
+    expect(weekOf(addDays(to, 1), weekStart)).toEqual({ from: nextFrom, to: nextTo });
   });
 
-  test("the eight week list stays on Saturdays, newest last", () => {
-    const weeks = last8Weeks("20261030");
-    expect(weeks.at(-1)).toEqual({ from: "20261024", to: "20261030" });
-    expect(weeks.every((week) => fromCalendar(week.from).getDay() === 6)).toBe(true);
-    expect(weeks.every((week) => fromCalendar(week.to).getDay() === 5)).toBe(true);
-  });
+  test.each(WEEK_STARTS.map((start) => [start]))(
+    "week start %d: the eight week list stays on it, newest last",
+    (weekStart) => {
+      const weeks = last8Weeks("20261030", weekStart);
+      expect(weeks).toHaveLength(8);
+      expect(weeks.at(-1)).toEqual(weekOf("20261030", weekStart));
+      expect(weeks.every((week) => fromCalendar(week.from).getDay() === weekStart)).toBe(true);
+      expect(weeks.every((week) => daysApart(week.from, week.to) === 6)).toBe(true);
+    },
+  );
 });
 
 describe("daylight saving", () => {
@@ -67,7 +102,7 @@ describe("daylight saving", () => {
 
   test.each(zones)("%s: the week of %s", (zone, day, from) => {
     process.env.TZ = zone;
-    const week = weekOf(day);
+    const week = weekOf(day, 6);
     expect(week.from).toBe(from);
     expect(fromCalendar(week.from).getDay()).toBe(6);
     expect(calendarRange(week.from, week.to)).toHaveLength(7);

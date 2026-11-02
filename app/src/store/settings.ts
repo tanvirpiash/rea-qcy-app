@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { settingsTableStorage } from "./persist";
+import { resetsWithDatabase, settingsTableStorage } from "./persist";
 import { type AppSettings, DEFAULT_SETTINGS, sanitizeSettings } from "./settingsModel";
 
 export * from "./settingsModel";
@@ -22,4 +22,11 @@ export const useSettingsStore = create<AppSettings & SettingsActions>()(
       merge: (stored, current) => ({ ...current, ...sanitizeSettings(stored) }),
     },
   ),
+);
+
+// A watch that stays bound must keep seeing this phone as the same user.
+resetsWithDatabase(useSettingsStore, (state, kept) =>
+  kept.includes("watch")
+    ? { watchUserId: state.watchUserId, watchClassicMac: state.watchClassicMac }
+    : {},
 );

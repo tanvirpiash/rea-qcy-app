@@ -7,6 +7,7 @@ import { requestPermissions } from "../../../../modules/qcy-native";
 import { useCallGuide } from "../../../cloud";
 import {
   Button,
+  confirm,
   ListRow,
   ScalePressable,
   Screen,
@@ -17,18 +18,21 @@ import {
   SwitchRow,
   Text,
   toast,
+  toastOnFailure,
   Section,
   Labeled,
   TextField,
+  useOpenCount,
 } from "../../../components";
 import { getRepos } from "../../../db";
 import { useContacts, useQuickReplies } from "../../../db/hooks";
 import { getDeviceManager } from "../../../devices";
 import { haptic } from "../../../lib/haptics";
 import { S7_CAPABILITIES } from "../../../protocols/watch";
-import { useSettingsStore, useWatchStore } from "../../../store";
+import { type AppSettings, useSettingsStore, useWatchStore } from "../../../store";
 import { ICON_STROKE, iconSize, MIN_TAP, space, useTheme } from "../../../theme";
 import { type CallMode, lockedCallModes } from "../format";
+import { createListQueue } from "../listQueue";
 import { useWatchOnline, withWatch } from "../session";
 import { ConnectionBanner } from "../ui";
 
@@ -46,6 +50,47 @@ const MODE_TEXT: Record<CallMode, string> = {
 
 const MAX_REPLIES = S7_CAPABILITIES.limits.smsReplies;
 const REPLY_LENGTH = 122;
+/** The icon is 20: this makes the 48 tap target. */
+const ICON_HIT_SLOP = 14;
+
+/** Runs in turn, so a change never builds on a list from before the last one. */
+const replyQueue = createListQueue<string>({
+  load: async () => (await (await getRepos()).quickReplies.list()).map((r) => r.text),
+  save: async (texts) => (await getRepos()).quickReplies.replaceAll(texts),
+});
+
+function ReplyForm({
+  initial,
+  onSave,
+  onClose,
+}: {
+  initial: string;
+  onSave(text: string): void;
+  onClose(): void;
+}) {
+  const online = useWatchOnline();
+  const [draft, setDraft] = useState(initial);
+  return (
+    <View style={{ gap: space.md }}>
+      <TextField
+        accessibilityLabel="Reply text"
+        autoFocus
+        multiline
+        maxLength={REPLY_LENGTH}
+        value={draft}
+        onChangeText={setDraft}
+      />
+      <Button
+        label={online ? "Save" : "Connect your watch to save"}
+        disabled={draft.trim() === "" || !online}
+        onPress={() => {
+          onSave(draft.trim());
+          onClose();
+        }}
+      />
+    </View>
+  );
+}
 
 function ReplySheet({
   visible,
@@ -58,31 +103,10 @@ function ReplySheet({
   onSave(text: string): void;
   onClose(): void;
 }) {
-  const online = useWatchOnline();
-  const [draft, setDraft] = useState(initial);
-  useEffect(() => {
-    if (visible) setDraft(initial);
-  }, [visible, initial]);
+  const opened = useOpenCount(visible);
   return (
     <Sheet visible={visible} onClose={onClose} title="Quick reply">
-      <View style={{ gap: space.md }}>
-        <TextField
-          accessibilityLabel="Reply text"
-          autoFocus
-          multiline
-          maxLength={REPLY_LENGTH}
-          value={draft}
-          onChangeText={setDraft}
-        />
-        <Button
-          label={online ? "Save" : "Connect your watch to save"}
-          disabled={draft.trim() === "" || !online}
-          onPress={() => {
-            onSave(draft.trim());
-            onClose();
-          }}
-        />
-      </View>
+      <ReplyForm key={opened} initial={initial} onSave={onSave} onClose={onClose} />
     </Sheet>
   );
 }
@@ -95,17 +119,31 @@ function QuickReplies() {
   const update = useSettingsStore((s) => s.update);
   const [editing, setEditing] = useState<number | "new" | null>(null);
 
-  const save = async (texts: string[]) => {
-    const previous = replies?.map((r) => r.text) ?? [];
-    const repos = await getRepos();
-    await repos.quickReplies.replaceAll(texts);
-    // The list stays on the phone with the switch on, or the watch would show stale replies.
-    const sent = await withWatch("Could not update the watch", async (c) => {
-      await c.syncSmsReplies(texts.slice(0, MAX_REPLIES));
-      return true;
+  const save = async (change: (texts: string[]) => string[]) => {
+    try {
+      const sent = await replyQueue.commit(
+        change,
+        // The list stays on the phone with the switch on, or the watch would show stale replies.
+        async (texts) =>
+          (await withWatch("Could not update the watch", async (c) => {
+            await c.syncSmsReplies(texts.slice(0, MAX_REPLIES));
+            return true;
+          })) === true,
+      );
+      if (sent) haptic.success();
+    } catch {
+      toast("Could not save that reply");
+    }
+  };
+
+  const remove = async (index: number, text: string) => {
+    const yes = await confirm({
+      title: "Delete this reply?",
+      message: text,
+      confirmLabel: "Delete",
+      destructive: true,
     });
-    if (sent) haptic.success();
-    else await repos.quickReplies.replaceAll(previous);
+    if (yes) await save((texts) => texts.filter((_, n) => n !== index));
   };
 
   const toggle = async (on: boolean) => {
@@ -114,7 +152,7 @@ function QuickReplies() {
       return;
     }
     update({ quickReplyEnabled: on });
-    if (on && replies?.length) void save(replies.map((r) => r.text));
+    if (on && replies?.length) await save((texts) => [...texts]);
   };
 
   return (
@@ -128,7 +166,9 @@ function QuickReplies() {
         }
         value={enabled}
         disabled={!online}
-        onChange={(on) => void toggle(on)}
+        onChange={(on) => {
+          toastOnFailure(toggle(on), "Could not change quick reply");
+        }}
       />
       {enabled && replies === undefined && <Skeleton height={48} />}
       {enabled &&
@@ -145,10 +185,8 @@ function QuickReplies() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Delete ${reply.text}`}
-                      hitSlop={10}
-                      onPress={() =>
-                        void save(replies.filter((_, n) => n !== index).map((r) => r.text))
-                      }
+                      hitSlop={ICON_HIT_SLOP}
+                      onPress={() => void remove(index, reply.text)}
                     >
                       <Trash2 size={iconSize.md} color={colors.danger} strokeWidth={ICON_STROKE} />
                     </Pressable>
@@ -166,31 +204,66 @@ function QuickReplies() {
         initial={typeof editing === "number" ? (replies?.[editing]?.text ?? "") : ""}
         onClose={() => setEditing(null)}
         onSave={(text) => {
-          const texts = replies?.map((r) => r.text) ?? [];
-          if (typeof editing === "number") texts[editing] = text;
-          else texts.push(text);
-          void save(texts);
+          const index = editing;
+          void save((texts) =>
+            typeof index === "number"
+              ? texts.map((old, n) => (n === index ? text : old))
+              : [...texts, text],
+          );
         }}
       />
     </Section>
   );
 }
 
+/** False when the mode did not change, for a reason already told to the user. */
+async function switchCallMode(next: CallMode, bluetoothOn: boolean): Promise<boolean> {
+  if (next !== "off" && !(await requestPermissions("calls"))) {
+    toast("Phone and contacts permissions are needed for calls");
+    return false;
+  }
+  const wantBluetooth = next === "bluetooth";
+  if (wantBluetooth === bluetoothOn) return true;
+  const done = await withWatch("Could not change Bluetooth calls", async (c) => {
+    await c.setBluetoothCall(wantBluetooth);
+    await (await getDeviceManager()).refreshBluetoothCall();
+    return true;
+  });
+  return done === true;
+}
+
+async function applyCallMode(
+  next: CallMode,
+  bluetoothOn: boolean,
+  update: (changes: Partial<AppSettings>) => void,
+) {
+  try {
+    if (!(await switchCallMode(next, bluetoothOn))) return;
+    update({
+      callRemind: next !== "off",
+      ...(next === "off" ? { quickReplyEnabled: false } : {}),
+    });
+    haptic.success();
+  } catch {
+    toast("Could not change call mode");
+  }
+}
+
 export function Calls() {
   const router = useRouter();
   const { colors } = useTheme();
-  const settings = useSettingsStore();
+  const callRemind = useSettingsStore((state) => state.callRemind);
+  const callDelayEnabled = useSettingsStore((state) => state.callDelayEnabled);
+  const callDelaySeconds = useSettingsStore((state) => state.callDelaySeconds);
+  const update = useSettingsStore((state) => state.update);
   const bt3 = useWatchStore((s) => s.bt3);
   const online = useWatchOnline();
   const favorites = useContacts("favorite");
   const emergency = useContacts("emergency");
   const { data: guide } = useCallGuide();
-  const reported: CallMode = !settings.callRemind
-    ? "off"
-    : bt3?.switchOn
-      ? "bluetooth"
-      : "reminder";
+  const reported: CallMode = !callRemind ? "off" : bt3?.switchOn ? "bluetooth" : "reminder";
   const [pending, setPending] = useState<CallMode | null>(null);
+  const [delay, setDelay] = useState<number | null>(null);
   const mode = pending ?? reported;
 
   useEffect(() => {
@@ -204,31 +277,7 @@ export function Calls() {
   const choose = async (next: CallMode) => {
     if (pending !== null) return;
     setPending(next);
-    try {
-      if (next !== "off" && !(await requestPermissions("calls"))) {
-        toast("Phone and contacts permissions are needed for calls");
-        return;
-      }
-      const wantBluetooth = next === "bluetooth";
-      const changesBluetooth = wantBluetooth !== (bt3?.switchOn ?? false);
-      if (changesBluetooth) {
-        const done = await withWatch("Could not change Bluetooth calls", async (c) => {
-          await c.setBluetoothCall(wantBluetooth);
-          await (await getDeviceManager()).refreshBluetoothCall();
-          return true;
-        });
-        if (!done) return;
-      }
-      settings.update({
-        callRemind: next !== "off",
-        ...(next === "off" ? { quickReplyEnabled: false } : {}),
-      });
-      haptic.success();
-    } catch {
-      toast("Could not change call mode");
-    } finally {
-      setPending(null);
-    }
+    await applyCallMode(next, bt3?.switchOn ?? false, update).finally(() => setPending(null));
   };
 
   return (
@@ -259,17 +308,22 @@ export function Calls() {
           <SwitchRow
             title="Delay the reminder"
             subtitle="Wait before the watch rings"
-            value={settings.callDelayEnabled}
-            onChange={(callDelayEnabled) => settings.update({ callDelayEnabled })}
+            value={callDelayEnabled}
+            onChange={(callDelayEnabled) => update({ callDelayEnabled })}
           />
-          {settings.callDelayEnabled && (
-            <Labeled label="Delay" value={`${settings.callDelaySeconds} seconds`}>
+          {callDelayEnabled && (
+            <Labeled label="Delay" value={`${delay ?? callDelaySeconds} seconds`}>
               <Slider
                 label="Delay in seconds"
                 min={3}
                 max={30}
-                value={settings.callDelaySeconds}
-                onCommit={(callDelaySeconds) => settings.update({ callDelaySeconds })}
+                value={callDelaySeconds}
+                onChange={setDelay}
+                onCancel={() => setDelay(null)}
+                onCommit={(callDelaySeconds) => {
+                  setDelay(null);
+                  update({ callDelaySeconds });
+                }}
               />
             </Labeled>
           )}
@@ -294,7 +348,7 @@ export function Calls() {
       {!!guide && (
         <ScalePressable
           accessibilityRole="link"
-          onPress={() => void Linking.openURL(guide)}
+          onPress={() => toastOnFailure(Linking.openURL(guide), "Could not open that page")}
           style={{ flexDirection: "row", gap: space.sm, minHeight: MIN_TAP, alignItems: "center" }}
         >
           <CircleHelp size={iconSize.md} strokeWidth={ICON_STROKE} color={colors.textMuted} />

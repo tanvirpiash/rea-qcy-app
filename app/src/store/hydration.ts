@@ -13,3 +13,15 @@ export async function ensureHydrated(store: Hydratable): Promise<void> {
   await store.persist.rehydrate();
   if (!store.persist.hasHydrated()) throw new Error("Could not read saved settings");
 }
+
+export interface Resettable<S> {
+  getState(): S;
+  getInitialState(): S;
+  setState(state: NoInfer<S>, replace: true): unknown;
+}
+
+/** A store's memory back to its defaults, plus whatever `keep` picks from what it held. */
+export function resetStore<S>(store: Resettable<S>, keep?: (state: S) => Partial<S>): void {
+  const kept = keep?.(store.getState());
+  store.setState({ ...store.getInitialState(), ...kept }, true);
+}

@@ -4,23 +4,15 @@ import { FlatList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { type InstalledApp, notifications } from "../../../../modules/qcy-native";
-import {
-  EmptyState,
-  Skeleton,
-  SwitchRow,
-  TextField,
-  toast,
-  ListHeaderBar,
-} from "../../../components";
+import { EmptyState, Skeleton, SwitchRow, TextField, toast, ListScreen } from "../../../components";
 import { getRepos } from "../../../db";
 import { useNotificationApps } from "../../../db/hooks";
 import { getDeviceManager } from "../../../devices";
-import { GUTTER, space, useTheme } from "../../../theme";
+import { GUTTER, space } from "../../../theme";
 import { AppIcon } from "./Notifications";
 
 /** Apps not on the bundled list. On adds a custom row, off removes it. */
 export function OtherApps() {
-  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const rows = useNotificationApps();
   const [apps, setApps] = useState<InstalledApp[] | null>(null);
@@ -51,8 +43,7 @@ export function OtherApps() {
     (a) => !bundled.has(a.package) && (!query || a.label.toLowerCase().includes(query)),
   );
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ListHeaderBar title="Add an app" />
+    <ListScreen title="Add an app">
       <View style={{ paddingHorizontal: GUTTER, paddingBottom: space.sm }}>
         <TextField
           onBackground
@@ -73,6 +64,7 @@ export function OtherApps() {
         data={shown}
         keyExtractor={(app) => app.package}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentContainerStyle={{
           paddingHorizontal: GUTTER,
           paddingBottom: insets.bottom + space.xxl,
@@ -98,6 +90,6 @@ export function OtherApps() {
           </View>
         )}
       />
-    </View>
+    </ListScreen>
   );
 }

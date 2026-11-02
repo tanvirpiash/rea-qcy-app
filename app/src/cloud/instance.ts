@@ -1,22 +1,22 @@
 /** The app's CloudClient and QueryClient, with the React Native wiring for TanStack Query. */
 
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
 import { addNetworkStateListener, getNetworkStateAsync } from "expo-network";
 import Constants from "expo-constants";
-import { AppState, Platform } from "react-native";
+import Storage from "expo-sqlite/kv-store";
+import { AppState } from "react-native";
 
 import { CloudClient } from "./client";
 import { QUERY_DEFAULTS } from "./queryDefaults";
 
-export const cloud = new CloudClient({ storage: AsyncStorage });
+export const cloud = new CloudClient({ storage: Storage });
 
 /** Offline is normal here: nothing depends on these, and no error is ever shown. */
 export const queryClient = new QueryClient({ defaultOptions: QUERY_DEFAULTS });
 
 export const queryPersister = createAsyncStoragePersister({
-  storage: AsyncStorage,
+  storage: Storage,
   key: "qcy.query-cache",
   throttleTime: 2_000,
 });
@@ -43,7 +43,7 @@ export function wireQueryRuntime(): void {
   });
   focusManager.setEventListener((setFocused) => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (Platform.OS === "android") setFocused(state === "active");
+      setFocused(state === "active");
     });
     return () => subscription.remove();
   });

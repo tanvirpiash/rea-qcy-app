@@ -99,10 +99,16 @@ export function BudsTouchScreen() {
   const { view, connected, bound, snapshot, missingBud } = useBuds();
   const keys = view.keys;
   const [mode, setMode] = useState<Mode>("audio");
+  /** Stays set while the sheet closes, so its list does not empty during the exit. */
   const [row, setRow] = useState<PanelKeyRow | null>(null);
+  const [picking, setPicking] = useState(false);
   useEffect(() => {
-    if (!connected) setRow(null);
+    if (!connected) setPicking(false);
   }, [connected]);
+  const pick = (next: PanelKeyRow) => {
+    setRow(next);
+    setPicking(true);
+  };
   if (!keys || !bound) {
     return (
       <Screen title="Touch controls" back>
@@ -129,14 +135,14 @@ export function BudsTouchScreen() {
               image={images.left}
               side={keys.left}
               mode={mode}
-              onPick={setRow}
+              onPick={pick}
             />
             <BudColumn
               title={t("v2_common_rightear")}
               image={images.right}
               side={keys.right}
               mode={mode}
-              onPick={setRow}
+              onPick={pick}
             />
           </View>
         </Card>
@@ -147,7 +153,7 @@ export function BudsTouchScreen() {
         </Text>
       )}
       <OptionSheet
-        visible={row !== null}
+        visible={picking}
         title={row ? `${row.side === "left" ? "Left" : "Right"}, ${row.name.toLowerCase()}` : ""}
         options={(row?.functions ?? []).map((fn) => ({
           value: String(fn.id),
@@ -157,7 +163,7 @@ export function BudsTouchScreen() {
         onSelect={(id) => {
           if (row) setKeyFunction(row.event, Number(id));
         }}
-        onClose={() => setRow(null)}
+        onClose={() => setPicking(false)}
       />
     </Screen>
   );

@@ -28,6 +28,11 @@ export const useOverlayStore = create<OverlayState>(() => ({
 export const toast = (text: string): void =>
   useOverlayStore.setState((s) => ({ toastText: text, toastId: s.toastId + 1 }));
 
+/** For a tap with no other way to report failure: says so instead of doing nothing. */
+export const toastOnFailure = (work: Promise<unknown>, text: string): void => {
+  work.catch(() => toast(text));
+};
+
 /** Bottom sheets replace dialogs. Resolves false when dismissed, or when another one replaces it. */
 export const confirm = (request: Omit<ConfirmRequest, "resolve">): Promise<boolean> =>
   new Promise((resolve) => {

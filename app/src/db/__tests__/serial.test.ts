@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { serialTransactions } from "../serial";
-import type { Db } from "../types";
+import type { Db, Statements } from "../types";
+import { createTestDb } from "./bunDb";
 
 const deferred = () => {
   let resolve = () => {};
@@ -14,16 +15,22 @@ const deferred = () => {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function fake(log: string[], name = "a"): Db {
-  return {
+  const statements: Statements = {
     execAsync: async () => undefined,
     runAsync: async (sql) => {
       log.push(`${name}:${sql}`);
     },
-    getAllAsync: async () => [],
+    getAllAsync: async (sql) => {
+      log.push(`${name}:${sql}`);
+      return [];
+    },
     getFirstAsync: async () => null,
+  };
+  return {
+    ...statements,
     withTransactionAsync: async (work) => {
       log.push(`${name}:begin`);
-      await work();
+      await work(statements);
       log.push(`${name}:commit`);
     },
   };
@@ -41,6 +48,88 @@ describe("transactions queue", () => {
     gate.resolve();
     await Promise.all([first, second]);
     expect(log).toEqual(["a:begin", "a:commit", "a:begin", "a:commit"]);
+  });
+});
+
+describe("isolation", () => {
+  test("an outside write waits for the transaction instead of joining it", async () => {
+    const log: string[] = [];
+    const db = serialTransactions(fake(log));
+    const gate = deferred();
+    const transaction = db.withTransactionAsync(async (tx) => {
+      await tx.runAsync("inside");
+      await gate.promise;
+    });
+    await tick();
+    const outside = db.runAsync("outside");
+    await tick();
+    expect(log).toEqual(["a:begin", "a:inside"]);
+    gate.resolve();
+    await Promise.all([transaction, outside]);
+    expect(log).toEqual(["a:begin", "a:inside", "a:commit", "a:outside"]);
+  });
+
+  test("a setting saved during a failing sync survives its rollback", async () => {
+    const raw = await createTestDb();
+    const db = serialTransactions(raw);
+    const gate = deferred();
+    const sync = db.withTransactionAsync(async (tx) => {
+      await tx.runAsync("INSERT INTO alarms VALUES (1, 7, 0, 0, 1, NULL)");
+      await gate.promise;
+      throw new Error("disk full");
+    });
+    await tick();
+    const setting = db.runAsync("INSERT INTO settings VALUES ('k', '1', 0)");
+    gate.resolve();
+    await expect(sync).rejects.toThrow("disk full");
+    await setting;
+    expect(await raw.getFirstAsync("SELECT key FROM settings")).toEqual({ key: "k" });
+    expect(await raw.getFirstAsync("SELECT slot FROM alarms")).toBeNull();
+  });
+
+  test("reads go to the read connection and do not wait for a write", async () => {
+    const log: string[] = [];
+    const db = serialTransactions(fake(log), { read: fake(log, "r") });
+    const gate = deferred();
+    const transaction = db.withTransactionAsync(() => gate.promise);
+    await tick();
+    await db.getAllAsync("SELECT");
+    expect(log).toEqual(["a:begin", "r:SELECT"]);
+    gate.resolve();
+    await transaction;
+  });
+
+  test("with one connection, reads queue too, so they never see an open transaction", async () => {
+    const log: string[] = [];
+    const db = serialTransactions(fake(log));
+    const gate = deferred();
+    const transaction = db.withTransactionAsync(() => gate.promise);
+    await tick();
+    const read = db.getAllAsync("SELECT");
+    await tick();
+    expect(log).toEqual(["a:begin"]);
+    gate.resolve();
+    await Promise.all([transaction, read]);
+    expect(log).toEqual(["a:begin", "a:commit", "a:SELECT"]);
+  });
+
+  test("reports each write as it ends, committed or not", async () => {
+    let settled = 0;
+    let writingNow = false;
+    const db = serialTransactions(fake([]), {
+      onSettled: () => {
+        settled += 1;
+        writingNow = db.writing();
+      },
+    });
+    await db.runAsync("a");
+    await db
+      .withTransactionAsync(async () => {
+        throw new Error("no");
+      })
+      .catch(() => undefined);
+    expect(settled).toBe(2);
+    expect(writingNow).toBe(false);
   });
 });
 
@@ -82,19 +171,19 @@ describe("hold", () => {
     const transaction = db.withTransactionAsync(() => gate.promise);
     await tick();
     expect(await db.hold(5)).toBe(false);
-    await db.runAsync("after");
-    expect(log).toEqual(["a:begin", "a:after"]);
+    const after = db.runAsync("after");
     gate.resolve();
-    await transaction;
+    await Promise.all([transaction, after]);
+    expect(log).toEqual(["a:begin", "a:commit", "a:after"]);
   });
 
   test("statements inside a held transaction still run, or it could never finish", async () => {
     const log: string[] = [];
     const db = serialTransactions(fake(log));
     const gate = deferred();
-    const transaction = db.withTransactionAsync(async () => {
+    const transaction = db.withTransactionAsync(async (tx) => {
       await gate.promise;
-      await db.runAsync("inside");
+      await tx.runAsync("inside");
     });
     await tick();
     const hold = db.hold(1000);
@@ -108,10 +197,22 @@ describe("hold", () => {
     const log: string[] = [];
     const db = serialTransactions(fake(log, "old"));
     expect(await db.hold(1000)).toBe(true);
-    const queued = db.withTransactionAsync(() => db.runAsync("row").then(() => undefined));
+    const queued = db.withTransactionAsync((tx) => tx.runAsync("row").then(() => undefined));
     await tick();
-    db.release(fake(log, "new"));
+    db.release({ write: fake(log, "new") });
     await queued;
     expect(log).toEqual(["new:begin", "new:row", "new:commit"]);
+  });
+
+  test("a read during a hold waits, then uses the new read connection", async () => {
+    const log: string[] = [];
+    const db = serialTransactions(fake(log, "old"), { read: fake(log, "oldr") });
+    expect(await db.hold(1000)).toBe(true);
+    const read = db.getAllAsync("SELECT");
+    await tick();
+    expect(log).toEqual([]);
+    db.release({ write: fake(log, "new"), read: fake(log, "newr") });
+    await read;
+    expect(log).toEqual(["newr:SELECT"]);
   });
 });

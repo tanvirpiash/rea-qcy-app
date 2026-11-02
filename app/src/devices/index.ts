@@ -52,6 +52,12 @@ async function watchWeather(fahrenheit: boolean, force: boolean) {
   return weather && { ...weather, today: { ...weather.today, city: place.name } };
 }
 
+/** Loaded on use: the cycle code reaches the watch through this module. */
+const flushCycle = async () => {
+  const cycleSync = await import("../features/health/cycleSync");
+  await cycleSync.flushCycle();
+};
+
 /** First-run data. Keeps the user's changes on later runs. */
 async function seed() {
   const repos = await getRepos();
@@ -89,6 +95,7 @@ async function create(): Promise<DeviceManager> {
         .then(({ setAnc }) => setAnc(composite))
         .catch(() => undefined);
     },
+    flushCycle,
     calendarOf: (epochSeconds) => deviceLocalTime(epochSeconds).calendar,
   });
   // Screens only touch the stores: this is what reaches the watch.
@@ -100,7 +107,11 @@ async function create(): Promise<DeviceManager> {
     if (impact.budsReady) created.requestReadyMonitorUpdate();
     if (settings.stepTask !== previous.stepTask) created.refreshStatus();
   });
-  useProfileStore.subscribe(() => created.requestReconcile());
+  useProfileStore.subscribe((profile, previous) => {
+    created.requestReconcile();
+    // The gender decides whether a cycle reaches the watch at all.
+    if (profile.gender !== previous.gender) flushCycle().catch(() => undefined);
+  });
   return created;
 }
 

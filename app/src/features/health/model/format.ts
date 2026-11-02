@@ -37,6 +37,12 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 export const monthName = (monthIndex: number): string => MONTHS[monthIndex] ?? "";
 
+/** With the year, for a date that may be decades away. */
+export function fullDate(calendar: Calendar): string {
+  const d = fromCalendar(calendar);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
 export function dayLabel(calendar: Calendar): string {
   const d = fromCalendar(calendar);
   return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;

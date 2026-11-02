@@ -1,18 +1,15 @@
 /**
- * Live data for screens. `undefined` means the first read has not finished, which is a brief
- * moment on a local database, not a loading state to design around. A failed read with nothing to
- * show throws during render, so the route's ErrorBoundary shows the error and its retry re-reads,
- * instead of a skeleton that never ends. A failed refresh keeps the data already on screen.
+ * Live data for screens. `undefined` means the read for the current key has not finished: on first
+ * load and whenever the key changes. It is never the previous key's data, so a screen shows its
+ * loading state then, not "No data". A failed read with nothing to show throws during render, so
+ * the route's ErrorBoundary shows the error and its retry re-reads, instead of a skeleton that
+ * never ends. A failed refresh keeps the data already on screen.
  */
 
-import { addDatabaseChangeListener } from "expo-sqlite";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
-import { getRepos, type Repositories } from "./index";
-import { startLiveQuery, type SubscribeTables } from "./live";
-
-const subscribe: SubscribeTables = (listener) =>
-  addDatabaseChangeListener((event) => listener(event.tableName));
+import { changes, getRepos, type Repositories } from "./index";
+import { type LoadedResult, resultFor, startLiveQuery } from "./live";
 
 export class LocalReadError extends Error {
   constructor(cause: unknown) {
@@ -27,20 +24,18 @@ export function useLiveQuery<T>(
   key: string,
   read: (repos: Repositories) => Promise<T>,
 ): T | undefined {
-  const [data, setData] = useState<T>();
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<LoadedResult<T> | null>(null);
   const [failure, setFailure] = useState<{ key: string; error: unknown } | null>(null);
   const tableKey = tables.join();
-  // `read` is rebuilt every render, `key` is what identifies it.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // `read` is rebuilt every render, `key` is what identifies it: it must never restart the query.
+  const readLatest = useEffectEvent(read);
   useEffect(() => {
     return startLiveQuery({
-      tables,
-      subscribe,
-      read: async () => read(await getRepos()),
+      tables: tableKey.split(","),
+      subscribe: changes.subscribe,
+      read: async () => readLatest(await getRepos()),
       onData: (value) => {
-        setData(() => value);
-        setLoadedKey(key);
+        setLoaded({ key, value });
         setFailure(null);
       },
       onError: (error) => {
@@ -49,21 +44,26 @@ export function useLiveQuery<T>(
       },
     });
   }, [tableKey, key]);
-  if (failure?.key === key && loadedKey !== key) throw new LocalReadError(failure.error);
-  return data;
+  if (failure?.key === key && loaded?.key !== key) throw new LocalReadError(failure.error);
+  return resultFor(loaded, key);
 }
-
-export const useHeartRates = (from: string, to: string) =>
-  useLiveQuery(["heart_rate_samples"], `${from}-${to}`, (r) => r.health.heartRates(from, to));
-
-export const useOxygen = (from: string, to: string) =>
-  useLiveQuery(["oxygen_samples"], `${from}-${to}`, (r) => r.health.oxygen(from, to));
-
-export const useStress = (from: string, to: string) =>
-  useLiveQuery(["stress_samples"], `${from}-${to}`, (r) => r.health.stress(from, to));
 
 export const useSteps = (from: string, to: string) =>
   useLiveQuery(["step_samples"], `${from}-${to}`, (r) => r.health.steps(from, to));
+
+const hoursAgo = (hours: number) => Math.floor(Date.now() / 1000) - hours * 3600;
+
+/** Trend tiles. Read on the primary key, so a small window stays cheap as history grows. */
+export const useRecentHeartRates = (hours: number) =>
+  useLiveQuery(["heart_rate_samples"], `recent-${hours}`, (r) =>
+    r.health.heartRatesSince(hoursAgo(hours)),
+  );
+
+export const useRecentOxygen = (hours: number) =>
+  useLiveQuery(["oxygen_samples"], `recent-${hours}`, (r) => r.health.oxygenSince(hoursAgo(hours)));
+
+export const useRecentStress = (hours: number) =>
+  useLiveQuery(["stress_samples"], `recent-${hours}`, (r) => r.health.stressSince(hoursAgo(hours)));
 
 export const useDailyTotal = (calendar: string) =>
   useLiveQuery(["daily_totals"], calendar, (r) => r.health.dailyTotal(calendar));

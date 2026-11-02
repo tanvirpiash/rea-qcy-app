@@ -1,24 +1,14 @@
 import { useState } from "react";
 import { View } from "react-native";
 
-import {
-  Button,
-  ErrorScreen,
-  Screen,
-  SegmentedControl,
-  SwitchRow,
-  Text,
-  toast,
-  Section,
-} from "@/components";
+import { Button, Screen, SegmentedControl, SwitchRow, Text, toast, Section } from "@/components";
 import { useToday } from "@/features/health/hooks";
 import { readBundle, saveBundle } from "@/features/me/exportRun";
 import { type ExportFormat, type ExportTable, rowCount } from "@/features/me/model/exportData";
 import { addDays } from "@/health";
 import { haptic } from "@/lib/haptics";
+import { withBusy } from "@/lib/withBusy";
 import { space } from "@/theme";
-
-export const ErrorBoundary = ErrorScreen;
 
 const TABLES: { key: ExportTable; title: string }[] = [
   { key: "steps", title: "Steps" },
@@ -40,6 +30,8 @@ const RANGES = [
   { value: "all", label: "Everything" },
 ] as const;
 
+const savedText = (written: number) => (written === 1 ? "File saved" : `${written} files saved`);
+
 export default function ExportData() {
   const today = useToday();
   const [format, setFormat] = useState<ExportFormat>("json");
@@ -47,25 +39,23 @@ export default function ExportData() {
   const [chosen, setChosen] = useState<ExportTable[]>(TABLES.map((t) => t.key));
   const [busy, setBusy] = useState(false);
 
-  const run = async () => {
-    setBusy(true);
-    try {
+  const run = () =>
+    withBusy(setBusy, async () => {
       const from = range === "all" ? null : addDays(today, -Number(range));
-      const bundle = await readBundle(chosen, from, today);
-      if (rowCount(bundle) === 0) {
-        toast("Nothing to export yet");
-        return;
+      try {
+        const bundle = await readBundle(chosen, from, today);
+        if (rowCount(bundle) === 0) {
+          toast("Nothing to export yet");
+          return;
+        }
+        const written = await saveBundle(bundle, format);
+        haptic.success();
+        toast(savedText(written));
+      } catch {
+        // Dismissing the folder picker lands here too.
+        toast("Nothing saved");
       }
-      const written = await saveBundle(bundle, format);
-      haptic.success();
-      toast(written === 1 ? "File saved" : `${written} files saved`);
-    } catch {
-      // Dismissing the folder picker lands here too.
-      toast("Nothing saved");
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
   return (
     <Screen title="Export your data" back>

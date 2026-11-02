@@ -6,7 +6,6 @@ import { useWeather } from "@/cloud";
 import {
   Card,
   EmptyState,
-  ErrorScreen,
   ListRow,
   Screen,
   Skeleton,
@@ -17,10 +16,11 @@ import {
 } from "@/components";
 import { weatherView } from "@/features/health/model/weatherView";
 import { WeatherIcon } from "@/features/health/today/WeatherIcon";
+import { useNow } from "@/lib/useNow";
 import { useSettingsStore } from "@/store";
 import { iconSize, radius, space } from "@/theme";
 
-export const ErrorBoundary = ErrorScreen;
+const HOURLY_TICK_MS = 60_000;
 
 export default function WeatherScreen() {
   const refreshColors = useRefreshColors();
@@ -28,7 +28,8 @@ export default function WeatherScreen() {
   const fahrenheit = useSettingsStore((s) => s.fahrenheit);
   const place = useSettingsStore((s) => s.weatherPlace);
   const { data, isPending, isRefetching, refetch } = useWeather(place);
-  const view = weatherView(data, { fahrenheit, nowMs: Date.now() });
+  const nowMs = useNow(HOURLY_TICK_MS);
+  const view = weatherView(data, { fahrenheit, nowMs });
   const changePlace = () => router.push("/metric/weather-location");
 
   if (!place) {

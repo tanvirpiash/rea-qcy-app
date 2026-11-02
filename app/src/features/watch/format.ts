@@ -1,6 +1,6 @@
 /** Display text and pure rules for the control centre. No React Native imports, so it is testable. */
 
-import { WEEK_ORDER } from "../../health/calendar";
+import { type WeekStart, weekOrder } from "../../health/calendar";
 import { type Alarm, WEEK_CYCLE } from "../../protocols/watch/commands/alarms";
 
 export type CallMode = "off" | "reminder" | "bluetooth";
@@ -33,13 +33,14 @@ const DAYS = [
 ] as const;
 
 /** The order shown on screen. The bits are the watch's and do not move. */
-export const WEEK_DAYS = WEEK_ORDER.map((day) => DAYS[day]!);
+export const weekDays = (weekStart: WeekStart) => weekOrder(weekStart).map((day) => DAYS[day]!);
 
-export function repeatText(cycle: number): string {
+export function repeatText(cycle: number, weekStart: WeekStart): string {
   if (cycle === WEEK_CYCLE.once) return "Once";
   if (cycle === WEEK_CYCLE.everyday) return "Every day";
   if (cycle === WEEK_CYCLE.workdays) return "Weekdays";
-  return WEEK_DAYS.filter((d) => cycle & d.bit)
+  return weekDays(weekStart)
+    .filter((d) => cycle & d.bit)
     .map((d) => d.name)
     .join(", ");
 }

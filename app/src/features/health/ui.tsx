@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react-native";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Card, IconButton, Sheet, Text } from "@/components";
@@ -10,6 +10,7 @@ import type { Calendar } from "@/health";
 import { haptic } from "@/lib/haptics";
 import { iconSize, MIN_TAP, radius, space, useTheme } from "@/theme";
 
+import { holdDelay, holdStride } from "./holdRepeat";
 import { MonthCalendar } from "./MonthCalendar";
 import type { Stat } from "./model/metricView";
 
@@ -137,6 +138,7 @@ export function DateSheet({
   visible,
   title,
   value,
+  min,
   max,
   onPick,
   onClose,
@@ -144,6 +146,8 @@ export function DateSheet({
   visible: boolean;
   title: string;
   value: Calendar;
+  /** With this, the month label opens a month and year picker. */
+  min?: Calendar;
   max: Calendar;
   onPick(calendar: Calendar): void;
   onClose(): void;
@@ -152,6 +156,7 @@ export function DateSheet({
     <Sheet visible={visible} title={title} onClose={onClose}>
       <MonthCalendar
         selected={value}
+        min={min}
         max={max}
         onPress={(calendar) => {
           onPick(calendar);
@@ -180,13 +185,35 @@ export function Stepper({
   onChange(value: number): void;
   label: string;
 }) {
-  const bump = (by: number) => {
-    const next = Math.min(max, Math.max(min, Math.round((value + by) * 10) / 10));
-    if (next !== value) {
-      haptic.select();
-      onChange(next);
-    }
+  // A hold outlives renders: each repeat needs the value and handler as they are by then.
+  const latest = useRef({ value, onChange });
+  useEffect(() => {
+    latest.current = { value, onChange };
+  });
+  const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const release = () => {
+    if (hold.current) clearTimeout(hold.current);
+    hold.current = null;
   };
+  useEffect(() => release, []);
+
+  /** False when it is already at the limit. */
+  const bump = (by: number): boolean => {
+    const { value: current, onChange: change } = latest.current;
+    const next = Math.min(max, Math.max(min, Math.round((current + by) * 10) / 10));
+    if (next === current) return false;
+    haptic.select();
+    change(next);
+    return true;
+  };
+
+  /** Repeats until release. At the limit the button is disabled and may not report the release. */
+  const repeat = (by: number, tick = 0) => {
+    release();
+    if (!bump(by * holdStride(tick))) return;
+    hold.current = setTimeout(() => repeat(by, tick + 1), holdDelay(tick));
+  };
+
   const button = (icon: typeof Plus, by: number, name: string, off: boolean) => (
     <IconButton
       filled
@@ -195,7 +222,8 @@ export function Stepper({
       size={iconSize.md}
       disabled={off}
       onPress={() => bump(by)}
-      onLongPress={() => bump(by * 5)}
+      onLongPress={() => repeat(by)}
+      onPressOut={release}
     />
   );
   return (

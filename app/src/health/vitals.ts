@@ -5,7 +5,7 @@
  */
 
 import { type Calendar, calendarRange } from "./calendar";
-import { type BasicStats, bandPercents, basicStats } from "./percent";
+import { type BasicStats, bandPercents, basicStats, largestRemainderPercents } from "./percent";
 
 export interface DaySample {
   calendar: Calendar;
@@ -31,6 +31,41 @@ export function dailyRangeSeries(samples: DaySample[], from: Calendar, to: Calen
   });
 }
 
+/** One day of samples as SQL reduced it. */
+export interface DayAggregate {
+  calendar: Calendar;
+  count: number;
+  sum: number;
+  min: number;
+  max: number;
+  /** Samples per band. */
+  bands: number[];
+}
+
+/** A week or month from `DayAggregate`s: what the raw samples would give, without loading them. */
+export interface VitalSummary {
+  days: DayRange[];
+  /** Percent per band over the whole range. */
+  bands: number[];
+}
+
+/** DERIVED. The same numbers as `dailyRangeSeries` and `bandPercents` on the samples. */
+export function vitalSummary(rows: DayAggregate[], from: Calendar, to: Calendar): VitalSummary {
+  const byDay = new Map(rows.map((row) => [row.calendar, row]));
+  const days = calendarRange(from, to).map((calendar) => {
+    const row = byDay.get(calendar);
+    if (!row) return { calendar, count: 0, avg: 0, min: 0, max: 0 };
+    const { count, min, max } = row;
+    return { calendar, count, avg: Math.round(row.sum / count), min, max };
+  });
+  const counts = rows.reduce<number[]>(
+    (sum, row) => row.bands.map((n, band) => (sum[band] ?? 0) + n),
+    [],
+  );
+  const total = rows.reduce((sum, row) => sum + row.count, 0);
+  return { days, bands: largestRemainderPercents(counts, total) };
+}
+
 /** DERIVED. Week or month headline numbers: mean of the daily means, overall min and max. */
 export function rangeSummary(days: DayRange[]): BasicStats {
   const present = days.filter((d) => d.count > 0);
@@ -53,10 +88,16 @@ const HR_SHARES = [0.5, 0.6, 0.7, 0.8, 0.9];
 export type HeartRateState = "rest" | "warmup" | "fatBurn" | "cardio" | "anaerobic" | "limit";
 const HR_STATES: HeartRateState[] = ["rest", "warmup", "fatBurn", "cardio", "anaerobic", "limit"];
 
-const hrBand = (rate: number, maxRate: number): number => {
-  const index = HR_SHARES.findIndex((share) => rate < Math.ceil(maxRate * share));
-  return index === -1 ? HR_SHARES.length : index;
+/** Lowest rate of each band but the first, so SQL can count bands the same way. */
+export const hrBandEdges = (maxRate: number = DEFAULT_MAX_HEART_RATE): number[] =>
+  HR_SHARES.map((share) => Math.ceil(maxRate * share));
+
+const bandOf = (value: number, edges: readonly number[]): number => {
+  const index = edges.findIndex((edge) => value < edge);
+  return index === -1 ? edges.length : index;
 };
+
+const hrBand = (rate: number, maxRate: number): number => bandOf(rate, hrBandEdges(maxRate));
 
 export const heartRateState = (
   rate: number,
@@ -79,7 +120,9 @@ export const heartRateDay = (
   ),
 });
 
-const stressBand = (v: number): number => (v < 30 ? 0 : v < 60 ? 1 : v < 80 ? 2 : 3);
+export const STRESS_BAND_EDGES: readonly number[] = [30, 60, 80];
+
+const stressBand = (value: number): number => bandOf(value, STRESS_BAND_EDGES);
 
 export interface StressDay extends BasicStats {
   /** Percent for easy, normal, medium, high. */

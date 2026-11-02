@@ -42,19 +42,24 @@ import {
   Text,
   Tile,
   toast,
+  toastOnFailure,
   useRefreshColors,
 } from "../../../components";
 import { DeviceGate, LastKnownTag, useDeviceLink } from "../../devices/DeviceLink";
 import { LAST_KNOWN } from "../../devices/linkState";
 import { PRODUCTS } from "../../../data/products";
 import { haptic } from "../../../lib/haptics";
+import { useNow } from "../../../lib/useNow";
+import { withBusy } from "../../../lib/withBusy";
 import { useDeviceStore, useWatchStore } from "../../../store";
 import { radius, space, useTheme } from "../../../theme";
+import { markRinging, markStopped, useFindWatch } from "../findWatch";
 import { lastSyncText } from "../format";
 import { pullSync, useWatchOnline, withWatch } from "../session";
 import { ConnectionBanner } from "../ui";
 
 const FIND_WATCH_RING_MS = 30_000;
+const SYNC_AGE_TICK_MS = 30_000;
 
 function Hero() {
   const slot = useDeviceStore((s) => s.watch);
@@ -62,6 +67,7 @@ function Hero() {
   const lastSyncAt = useDeviceStore((s) => s.lastSyncAt);
   const charging = useWatchStore((s) => s.batteryInfo?.status === 1);
   const link = useDeviceLink("watch");
+  const now = useNow(SYNC_AGE_TICK_MS);
   return (
     <Card style={{ alignItems: "center", gap: space.md, paddingVertical: space.xxl }}>
       <HeroTarget id="device:watch">
@@ -81,7 +87,7 @@ function Hero() {
         />
       </View>
       <Text variant="label" tone="muted">
-        {syncing ? "Syncing" : lastSyncText(lastSyncAt, Date.now())}
+        {syncing ? "Syncing" : lastSyncText(lastSyncAt, Math.max(now, lastSyncAt ?? 0))}
       </Text>
     </Card>
   );
@@ -95,7 +101,7 @@ function PhoneRinging() {
       <Button
         label="I found it"
         onPress={() => {
-          void findPhone.stop();
+          toastOnFailure(findPhone.stop(), "Could not stop the ringing");
           void withWatch("Could not stop", (c) => c.setFindMyPhone(0));
         }}
       />
@@ -107,35 +113,26 @@ function FindWatch() {
   const online = useWatchOnline();
   const link = useDeviceLink("watch");
   const reported = useWatchStore((s) => s.findWatch);
-  const [ringing, setRinging] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stopLocal = () => {
-    if (timer.current) clearTimeout(timer.current);
-    setRinging(false);
-  };
+  const ringing = useFindWatch((s) => s.ringing);
+  const lastReported = useRef(reported);
   useEffect(() => {
-    // Stopped on the watch itself.
-    if (reported !== 1) stopLocal();
+    // Stopped on the watch itself. Only a change counts: back on this screen mid-ring is not one.
+    if (lastReported.current === 1 && reported !== 1) markStopped();
+    lastReported.current = reported;
   }, [reported]);
-  useEffect(() => stopLocal, []);
   useEffect(() => {
     if (online || !ringing) return;
     // It may ring on for a while, and there is no way to reach it to stop it.
-    stopLocal();
+    markStopped();
     toast("The watch disconnected while ringing");
   }, [online, ringing]);
   const toggle = async () => {
     const next = !ringing;
-    setRinging(next);
     const sent = await withWatch("Could not reach the watch", (c) => c.setFindWear(next ? 1 : 0));
-    if (sent === null) {
-      setRinging(!next);
-      return;
-    }
+    if (sent === null) return;
     haptic.success();
-    if (timer.current) clearTimeout(timer.current);
-    // The watch stops by itself and may not say so.
-    if (next) timer.current = setTimeout(() => setRinging(false), FIND_WATCH_RING_MS);
+    if (next) markRinging(FIND_WATCH_RING_MS);
+    else markStopped();
   };
   return (
     <Tile
@@ -171,7 +168,7 @@ function useMediaSession() {
 
 const mediaCommand = (command: Parameters<typeof media.command>[0]) => {
   haptic.select();
-  void media.command(command);
+  toastOnFailure(media.command(command), "Could not control the music");
 };
 
 function Music() {
@@ -182,7 +179,9 @@ function Music() {
         title="Music control"
         messages={["Allow notification access so the watch can control music."]}
         actionLabel="Open notification access"
-        onAction={() => void notifications.openListenerSettings()}
+        onAction={() =>
+          toastOnFailure(notifications.openListenerSettings(), "Could not open that setting")
+        }
       />
     );
   }
@@ -259,16 +258,14 @@ export function ControlCentre() {
       </Screen>
     );
   }
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      await pullSync();
-    } catch {
-      toast("Sync failed");
-    } finally {
-      setRefreshing(false);
-    }
-  };
+  const refresh = () =>
+    withBusy(setRefreshing, async () => {
+      try {
+        await pullSync();
+      } catch {
+        toast("Sync failed");
+      }
+    });
   const activeAlarms = alarms?.filter((a) => a.enable).length ?? 0;
   return (
     <Screen

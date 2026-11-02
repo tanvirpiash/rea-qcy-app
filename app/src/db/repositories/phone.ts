@@ -1,4 +1,5 @@
-import type { Db } from "../types";
+import type { Db, Statements } from "../types";
+import { insertMany } from "./batch";
 
 export interface AlarmRow {
   /** 1..5, the slot on the watch. */
@@ -58,15 +59,14 @@ export class AlarmsRepository {
 
   /** Whole-list replace, matching the wire command. */
   async replaceAll(alarms: AlarmRow[]): Promise<void> {
-    await this.db.withTransactionAsync(async () => {
+    await this.db.withTransactionAsync(async (tx) => {
       // `WHERE 1`: live queries must hear about an emptied list, see HealthRepository.clearAll.
-      await this.db.runAsync("DELETE FROM alarms WHERE 1");
-      for (const a of alarms) {
-        await this.db.runAsync(
-          "INSERT INTO alarms (slot, hour, minute, cycle, enabled, name) VALUES (?, ?, ?, ?, ?, ?)",
-          [a.index, a.hour, a.minute, a.cycle, a.enable ? 1 : 0, a.name ?? null],
-        );
-      }
+      await tx.runAsync("DELETE FROM alarms WHERE 1");
+      await insertMany(
+        tx,
+        "INSERT INTO alarms (slot, hour, minute, cycle, enabled, name)",
+        alarms.map((a) => [a.index, a.hour, a.minute, a.cycle, a.enable ? 1 : 0, a.name ?? null]),
+      );
     });
   }
 }
@@ -87,6 +87,30 @@ export class ContactsRepository {
       name,
       phone,
     ]);
+  }
+
+  /** All or none: a pick of several either lands whole or leaves the list as it was. */
+  async addMany(list: ContactList, people: { name: string; phone: string }[]): Promise<void> {
+    if (people.length === 0) return;
+    await this.db.withTransactionAsync((tx) =>
+      insertMany(
+        tx,
+        "INSERT OR REPLACE INTO contacts (list, name, phone)",
+        people.map((p) => [list, p.name, p.phone]),
+      ),
+    );
+  }
+
+  /** Swaps a whole list in one step, so a failure never leaves it empty. */
+  async replaceList(list: ContactList, people: { name: string; phone: string }[]): Promise<void> {
+    await this.db.withTransactionAsync(async (tx) => {
+      await tx.runAsync("DELETE FROM contacts WHERE list = ?", [list]);
+      await insertMany(
+        tx,
+        "INSERT OR REPLACE INTO contacts (list, name, phone)",
+        people.map((p) => [list, p.name, p.phone]),
+      );
+    });
   }
 
   async remove(id: number): Promise<void> {
@@ -116,14 +140,13 @@ export class NotificationAppsRepository {
 
   /** Adds bundled rows, existing toggles are kept. */
   async seed(apps: Omit<NotificationApp, "custom">[]): Promise<void> {
-    await this.db.withTransactionAsync(async () => {
-      for (const a of apps) {
-        await this.db.runAsync(
-          "INSERT OR IGNORE INTO notification_apps (package, name, app_type, enabled, custom) VALUES (?, ?, ?, ?, 0)",
-          [a.package, a.name, a.appType, a.enabled ? 1 : 0],
-        );
-      }
-    });
+    await this.db.withTransactionAsync((tx) =>
+      insertMany(
+        tx,
+        "INSERT OR IGNORE INTO notification_apps (package, name, app_type, enabled, custom)",
+        apps.map((a) => [a.package, a.name, a.appType, a.enabled ? 1 : 0, 0]),
+      ),
+    );
   }
 
   async setEnabled(pkg: string, enabled: boolean): Promise<void> {
@@ -146,6 +169,17 @@ export class NotificationAppsRepository {
   }
 }
 
+const SEEDED_KEY = "seeded.quick_replies";
+
+async function writeReplies(tx: Statements, texts: string[]) {
+  await tx.runAsync("DELETE FROM quick_replies WHERE 1");
+  await insertMany(
+    tx,
+    "INSERT INTO quick_replies (text, position)",
+    texts.map((text, position) => [text, position]),
+  );
+}
+
 export class QuickRepliesRepository {
   constructor(private readonly db: Db) {}
 
@@ -155,24 +189,22 @@ export class QuickRepliesRepository {
     );
   }
 
-  /** Fills the table on first use. */
-  async seedIfEmpty(texts: readonly string[]): Promise<void> {
-    const row = await this.db.getFirstAsync<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM quick_replies",
-    );
-    if (row?.n) return;
-    await this.replaceAll([...texts]);
+  /** Fills the table once. A flag, not a row count: emptying the list is the user's choice. */
+  async seedIfEmpty(texts: readonly string[], now = Date.now()): Promise<void> {
+    const seeded = await this.db.getFirstAsync("SELECT 1 FROM settings WHERE key = ?", [
+      SEEDED_KEY,
+    ]);
+    if (seeded) return;
+    await this.db.withTransactionAsync(async (tx) => {
+      await writeReplies(tx, [...texts]);
+      await tx.runAsync(
+        "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, 'true', ?)",
+        [SEEDED_KEY, now],
+      );
+    });
   }
 
   async replaceAll(texts: string[]): Promise<void> {
-    await this.db.withTransactionAsync(async () => {
-      await this.db.runAsync("DELETE FROM quick_replies WHERE 1");
-      for (const [position, text] of texts.entries()) {
-        await this.db.runAsync("INSERT INTO quick_replies (text, position) VALUES (?, ?)", [
-          text,
-          position,
-        ]);
-      }
-    });
+    await this.db.withTransactionAsync((tx) => writeReplies(tx, texts));
   }
 }

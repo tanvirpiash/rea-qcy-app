@@ -49,6 +49,8 @@ export interface DeviceState {
   syncing: boolean;
   /** Epoch ms, the "Last sync time" of the status card. */
   lastSyncAt: number | null;
+  /** Changes when the phone's clock or time zone does, so anything holding a day can recheck. */
+  clockChanges: number;
 }
 
 const emptySlot = (): DeviceSlot => ({
@@ -68,6 +70,7 @@ export const initialDeviceState = (): DeviceState => ({
   found: [],
   syncing: false,
   lastSyncAt: null,
+  clockChanges: 0,
 });
 
 export const useDeviceStore = create<DeviceState>(initialDeviceState);

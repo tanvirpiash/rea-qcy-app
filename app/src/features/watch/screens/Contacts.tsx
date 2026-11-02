@@ -19,11 +19,15 @@ import { type ContactList, getRepos } from "../../../db";
 import { useContacts } from "../../../db/hooks";
 import { openAppInfo } from "../../me/permissionActions";
 import { haptic } from "../../../lib/haptics";
+import { withBusy } from "../../../lib/withBusy";
 import { S7_CAPABILITIES } from "../../../protocols/watch";
 import { ICON_STROKE, iconSize, radius, space, useTheme } from "../../../theme";
 import { cleanPhone } from "../format";
 import { useWatchOnline, withWatch } from "../session";
 import { ConnectionBanner } from "../ui";
+
+/** The icon is 20: this makes the 48 tap target. */
+const ICON_HIT_SLOP = 14;
 
 /** Whole-list replace on the wire. Resolves false when the watch did not take it. */
 export async function syncContactList(list: ContactList): Promise<boolean> {
@@ -51,16 +55,14 @@ export function Contacts() {
   const [syncing, setSyncing] = useState(false);
   const limit = emergency ? S7_CAPABILITIES.limits.sosContacts : S7_CAPABILITIES.limits.contacts;
 
-  const sync = async () => {
-    setSyncing(true);
-    try {
-      await syncContactList(list);
-    } catch {
-      toast("Could not sync to the watch");
-    } finally {
-      setSyncing(false);
-    }
-  };
+  const sync = () =>
+    withBusy(setSyncing, async () => {
+      try {
+        await syncContactList(list);
+      } catch {
+        toast("Could not sync to the watch");
+      }
+    });
 
   /** The device's own picker. The watch stores one emergency contact, so a new one replaces it. */
   const pickEmergency = async () => {
@@ -83,8 +85,7 @@ export function Contacts() {
       return;
     }
     const { contacts } = await getRepos();
-    for (const row of rows ?? []) await contacts.remove(row.id);
-    await contacts.add("emergency", details.fullName ?? phone, phone);
+    await contacts.replaceList("emergency", [{ name: details.fullName ?? phone, phone }]);
     await sync();
   };
 
@@ -108,7 +109,12 @@ export function Contacts() {
       destructive: true,
     });
     if (!yes) return;
-    await (await getRepos()).contacts.remove(id);
+    try {
+      await (await getRepos()).contacts.remove(id);
+    } catch {
+      toast("Could not remove that contact");
+      return;
+    }
     await sync();
   };
 
@@ -139,7 +145,7 @@ export function Contacts() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Remove ${row.name}`}
-                  hitSlop={12}
+                  hitSlop={ICON_HIT_SLOP}
                   disabled={!online}
                   onPress={() => void remove(row.id, row.name)}
                 >

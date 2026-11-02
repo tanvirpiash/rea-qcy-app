@@ -10,7 +10,7 @@ import {
   removeAlarm,
   repeatText,
   upsertAlarm,
-  WEEK_DAYS,
+  weekDays,
 } from "../format";
 import { WEEK_CYCLE } from "../../../protocols/watch/commands/alarms";
 
@@ -27,24 +27,32 @@ describe("time text", () => {
 
 describe("repeat text", () => {
   test("names the common cycles", () => {
-    expect(repeatText(0)).toBe("Once");
-    expect(repeatText(127)).toBe("Every day");
-    expect(repeatText(62)).toBe("Weekdays");
-    expect(repeatText(1 | 64)).toBe("Sat, Sun");
+    expect(repeatText(0, 6)).toBe("Once");
+    expect(repeatText(127, 6)).toBe("Every day");
+    expect(repeatText(62, 6)).toBe("Weekdays");
+    expect(repeatText(1 | 64, 6)).toBe("Sat, Sun");
   });
 
-  test("days read in week order, Saturday first, with the watch's bits unchanged", () => {
-    expect(WEEK_DAYS.map((day) => day.name)).toEqual([
-      "Sat",
-      "Sun",
-      "Mon",
-      "Tue",
-      "Wed",
-      "Thu",
-      "Fri",
-    ]);
-    expect(repeatText(WEEK_CYCLE.fri | WEEK_CYCLE.mon | WEEK_CYCLE.sat)).toBe("Sat, Mon, Fri");
+  test("days read from the chosen start, with the watch's bits unchanged", () => {
+    const names = (start: 0 | 1 | 6) => weekDays(start).map((day) => day.name);
+    expect(names(6)).toEqual(["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"]);
+    expect(names(0)).toEqual(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+    expect(names(1)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+    const mask = WEEK_CYCLE.fri | WEEK_CYCLE.mon | WEEK_CYCLE.sat;
+    expect(repeatText(mask, 6)).toBe("Sat, Mon, Fri");
+    expect(repeatText(mask, 0)).toBe("Mon, Fri, Sat");
+    expect(repeatText(mask, 1)).toBe("Mon, Fri, Sat");
+    expect(repeatText(WEEK_CYCLE.sun | WEEK_CYCLE.sat, 1)).toBe("Sat, Sun");
+    expect(repeatText(WEEK_CYCLE.sun | WEEK_CYCLE.sat, 0)).toBe("Sun, Sat");
+  });
+
+  test("the start never moves a bit, and Weekdays is always Monday to Friday", () => {
     expect(WEEK_CYCLE).toMatchObject({ sun: 1, mon: 2, fri: 32, sat: 64, workdays: 62 });
+    for (const start of [6, 0, 1] as const) {
+      const bits = Object.fromEntries(weekDays(start).map((day) => [day.name, day.bit]));
+      expect(bits).toEqual({ Sun: 1, Mon: 2, Tue: 4, Wed: 8, Thu: 16, Fri: 32, Sat: 64 });
+      expect(repeatText(WEEK_CYCLE.workdays, start)).toBe("Weekdays");
+    }
   });
 });
 

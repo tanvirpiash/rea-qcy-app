@@ -44,6 +44,7 @@ export function BalanceCard({
             max={100}
             label={balance.name}
             onChange={setDragging}
+            onCancel={() => setDragging(null)}
             onCommit={(next) => {
               setDragging(null);
               setBalance(next);

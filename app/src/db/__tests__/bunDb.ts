@@ -3,11 +3,11 @@
 import { Database } from "bun:sqlite";
 
 import { migrate } from "../migrations";
-import type { Db, SqlParam } from "../types";
+import type { Db, SqlParam, Statements } from "../types";
 
 export function createRawDb(path = ":memory:"): Db {
   const sqlite = new Database(path);
-  return {
+  const statements: Statements = {
     execAsync: async (sql) => {
       sqlite.run(sql);
     },
@@ -16,10 +16,13 @@ export function createRawDb(path = ":memory:"): Db {
       sqlite.query(sql).all(...params) as T[],
     getFirstAsync: async <T>(sql: string, params: SqlParam[] = []) =>
       (sqlite.query(sql).get(...params) as T | null) ?? null,
+  };
+  return {
+    ...statements,
     withTransactionAsync: async (work) => {
       sqlite.run("BEGIN");
       try {
-        await work();
+        await work(statements);
         sqlite.run("COMMIT");
       } catch (error) {
         sqlite.run("ROLLBACK");

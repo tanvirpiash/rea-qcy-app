@@ -2,23 +2,16 @@ import { useRouter } from "expo-router";
 import { ArrowLeft } from "lucide-react-native";
 import type { ReactNode } from "react";
 import type { RefreshControlProps } from "react-native";
-import { View } from "react-native";
-import Animated, {
-  Extrapolation,
-  interpolate,
-  useAnimatedScrollHandler,
-  useAnimatedStyle,
-  useSharedValue,
-} from "react-native-reanimated";
+import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { goBack } from "../lib/goBack";
-import { GUTTER, space, type as typeScale, useTheme } from "../theme";
+import { GUTTER, space, useTheme } from "../theme";
 import { IconButton } from "./IconButton";
+import { useKeyboardHeight, useKeyboardReveal } from "./keyboard";
 import { Text } from "./Text";
 
 const BAR_HEIGHT = 52;
-const COLLAPSE = 48;
 /** Keeps the last content clear of the floating tab bar. */
 export const TAB_CONTENT_INSET = 104;
 
@@ -62,7 +55,7 @@ export function ListHeaderBar({ title }: { title: string }) {
     <View
       style={{
         paddingTop: insets.top,
-        height: insets.top + BAR_HEIGHT,
+        minHeight: insets.top + BAR_HEIGHT,
         paddingHorizontal: GUTTER,
         flexDirection: "row",
         alignItems: "center",
@@ -70,33 +63,40 @@ export function ListHeaderBar({ title }: { title: string }) {
       }}
     >
       <BackButton />
-      <Text variant="heading" numberOfLines={1} style={{ flex: 1 }}>
+      <Text variant="heading" numberOfLines={1} accessibilityRole="header" style={{ flex: 1 }}>
         {title}
       </Text>
     </View>
   );
 }
 
-/** A scrolling screen with the large title that collapses into the bar. */
+/**
+ * The body of a virtualised screen, for a list and whatever sits under it. The list ends at the
+ * keyboard, so its rows can be reached and a button below it stays above the keyboard.
+ */
+export function ListScreen({ title, children }: { title: string; children: ReactNode }) {
+  const { colors } = useTheme();
+  const keyboard = useKeyboardHeight();
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg, paddingBottom: keyboard }}>
+      <ListHeaderBar title={title} />
+      {children}
+    </View>
+  );
+}
+
+/** A scrolling screen. The title always sits in the top bar: larger on tabs, beside back on pushed screens. */
 export function Screen({ title, back, right, refreshControl, inTabs, children }: ScreenProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const scrollY = useSharedValue(0);
-  const onScroll = useAnimatedScrollHandler((event) => {
-    scrollY.set(event.contentOffset.y);
-  });
-  const smallTitle = useAnimatedStyle(() => ({
-    opacity: interpolate(scrollY.get(), [COLLAPSE * 0.6, COLLAPSE], [0, 1], Extrapolation.CLAMP),
-  }));
-  const largeTitle = useAnimatedStyle(() => ({
-    opacity: interpolate(scrollY.get(), [0, COLLAPSE * 0.6], [1, 0], Extrapolation.CLAMP),
-  }));
+  const keyboard = useKeyboardHeight();
+  const reveal = useKeyboardReveal(inTabs ? 0 : keyboard, false);
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <View style={{ flex: 1, backgroundColor: colors.bg, paddingBottom: inTabs ? 0 : keyboard }}>
       <View
         style={{
           paddingTop: insets.top,
-          height: insets.top + BAR_HEIGHT,
+          minHeight: insets.top + BAR_HEIGHT,
           paddingHorizontal: GUTTER,
           flexDirection: "row",
           alignItems: "center",
@@ -104,30 +104,30 @@ export function Screen({ title, back, right, refreshControl, inTabs, children }:
         }}
       >
         {back && <BackButton />}
-        <Animated.Text
+        <Text
+          variant={back ? "heading" : "title"}
           numberOfLines={1}
-          style={[typeScale.heading, { flex: 1, color: colors.text }, smallTitle]}
+          accessibilityRole="header"
+          style={{ flex: 1 }}
         >
           {title}
-        </Animated.Text>
+        </Text>
         {right}
       </View>
-      <Animated.ScrollView
-        onScroll={onScroll}
-        scrollEventThrottle={16}
+      <ScrollView
+        {...reveal}
         refreshControl={refreshControl}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentContainerStyle={{
+          paddingTop: space.sm,
           paddingHorizontal: GUTTER,
           paddingBottom: inTabs ? insets.bottom + TAB_CONTENT_INSET : insets.bottom + space.xxl,
           gap: space.md,
         }}
       >
-        <Animated.View accessibilityRole="header" style={[{ marginBottom: space.sm }, largeTitle]}>
-          <Text variant="title">{title}</Text>
-        </Animated.View>
         {children}
-      </Animated.ScrollView>
+      </ScrollView>
     </View>
   );
 }

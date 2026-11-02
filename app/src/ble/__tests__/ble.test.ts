@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { WireLogRepository } from "../../db/repositories/wireLog";
-import { createTestDb } from "../../db/__tests__/bunDb";
+import { WIRE_LOG_SCHEMA, WireLogRepository } from "../../db/repositories/wireLog";
+import { createRawDb } from "../../db/__tests__/bunDb";
 import { parseManufacturerData, splitManufacturerValue } from "../advertisement";
 import { base64ToBytes, bytesToBase64 } from "../base64";
 import { PlxCentral, type PlxManager } from "../plxCentral";
 import { RingWireLog } from "../wireLog";
+
+async function wireStore() {
+  const db = createRawDb();
+  await db.execAsync(WIRE_LOG_SCHEMA);
+  return new WireLogRepository(db);
+}
 
 describe("base64", () => {
   test("matches Buffer for every padding length", () => {
@@ -67,7 +73,7 @@ describe("RingWireLog", () => {
   });
 
   test("persists to sqlite, caps at capacity, exports oldest first", async () => {
-    const store = new WireLogRepository(await createTestDb());
+    const store = await wireStore();
     const log = new RingWireLog({ store, capacity: 3, flushMs: 100_000 });
     for (let i = 1; i <= 5; i++) log.record(entry(i));
     await log.flush();
@@ -103,7 +109,7 @@ describe("RingWireLog", () => {
   test("entries before the store attaches are not lost", async () => {
     const log = new RingWireLog({ flushMs: 100_000 });
     log.record(entry(1));
-    const store = new WireLogRepository(await createTestDb());
+    const store = await wireStore();
     log.attachStore(store);
     await log.flush();
     expect(await store.read(10)).toHaveLength(1);

@@ -161,6 +161,7 @@ class QcyForegroundService : Service() {
     private const val NOTIFICATION_ID = 7301
     private const val NO_TASK = -1
     private const val JS_BOOT_WAKE_LOCK_MS = 30_000L
+    private const val HANDOFF_WAKE_LOCK_MS = 10_000L
     const val HEADLESS_TASK_KEY = "QcyBackground"
 
     @Volatile
@@ -168,6 +169,7 @@ class QcyForegroundService : Service() {
       private set
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var handoffLock: PowerManager.WakeLock? = null
 
     private fun emitState(running: Boolean, error: String?) {
       QcyEvents.emit(QcyEvents.SERVICE_STATE, mapOf("running" to running, "error" to error))
@@ -227,6 +229,25 @@ class QcyForegroundService : Service() {
     @Synchronized
     fun releaseWakeLock() {
       wakeLock?.takeIf { it.isHeld }?.release()
+    }
+
+    /**
+     * Carries an event from a receiver or listener, where Android only keeps the CPU up during the
+     * callback, across the hops to JS. JS holds its own lock for the send. Separate from [wakeLock],
+     * whose owner may release it at any moment, and it only ever times out.
+     */
+    @Synchronized
+    fun holdHandoffLock(context: Context) {
+      if (!isRunning) {
+        return
+      }
+      val lock = handoffLock ?: context.getSystemService(PowerManager::class.java)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "qcy:handoff")
+        .also {
+          it.setReferenceCounted(false)
+          handoffLock = it
+        }
+      lock.acquire(HANDOFF_WAKE_LOCK_MS)
     }
 
     private fun buildNotification(context: Context): Notification {

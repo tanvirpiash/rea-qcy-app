@@ -1,5 +1,5 @@
 import { Bug, RefreshCw } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 
 import { budsReady } from "../../../modules/qcy-native";
@@ -10,7 +10,6 @@ import {
   Card,
   confirm,
   EmptyState,
-  ErrorScreen,
   Screen,
   SwitchRow,
   Text,
@@ -22,8 +21,6 @@ import {
 import { StatGrid } from "@/features/health/ui";
 import { useBudsStore, useDeviceStore, useSettingsStore, useWatchStore } from "@/store";
 import { space } from "@/theme";
-
-export const ErrorBoundary = ErrorScreen;
 
 const SHOWN = 60;
 
@@ -42,8 +39,8 @@ export default function Debug() {
   const readAdverts = () => {
     budsReady.advertLog().then(setAdverts, () => setAdverts([]));
   };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, it only touches setState
-  useEffect(readAdverts, []);
+  const onOpen = useEffectEvent(readAdverts);
+  useEffect(() => onOpen(), []);
 
   const reload = () => {
     setEntries(wireLog.recent().slice(-SHOWN).reverse());
@@ -64,7 +61,11 @@ export default function Debug() {
       !(await confirm({ title: "Clear the wire log?", destructive: true, confirmLabel: "Clear" }))
     )
       return;
-    await wireLog.clear();
+    try {
+      await wireLog.clear();
+    } catch {
+      toast("Wire log not cleared");
+    }
     reload();
   };
 

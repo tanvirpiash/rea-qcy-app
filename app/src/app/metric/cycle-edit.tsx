@@ -1,11 +1,10 @@
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 
 import {
   Button,
   Card,
-  ErrorScreen,
   ListRow,
   Screen,
   SwitchRow,
@@ -13,8 +12,10 @@ import {
   toast,
   Section,
   SectionTitle,
+  useUnsavedGuard,
 } from "@/components";
 import { useMenstrualCycle } from "@/db/hooks";
+import { type CycleForm, cycleFormChanged, cycleSavedText } from "@/features/health/cycleDraft";
 import { requireCycle } from "@/features/health/CycleGate";
 import { saveCycle } from "@/features/health/cycleSync";
 import { useToday } from "@/features/health/hooks";
@@ -28,11 +29,11 @@ import {
 } from "@/features/health/model/cycle";
 import { dayLabel } from "@/features/health/model/format";
 import { DateSheet, Stepper, useOpen } from "@/features/health/ui";
+import type { Calendar } from "@/health";
 import { goBack } from "@/lib/goBack";
 import { haptic } from "@/lib/haptics";
+import { withBusy } from "@/lib/withBusy";
 import { space } from "@/theme";
-
-export const ErrorBoundary = ErrorScreen;
 
 const PROBLEM: Record<CycleProblem, string> = {
   period: `Period length must be ${PERIOD_RANGE.min} to ${PERIOD_RANGE.max} days.`,
@@ -43,42 +44,44 @@ const PROBLEM: Record<CycleProblem, string> = {
 
 const days = (n: number) => `${n} days`;
 
-function CycleEdit() {
-  const router = useRouter();
-  const today = useToday();
-  const saved = useMenstrualCycle();
-  const [draft, setDraft] = useState<CycleDraft>(() => DEFAULT_DRAFT(today));
-  const [reminder, setReminder] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const picker = useOpen();
+type SavedCycle = Exclude<ReturnType<typeof useMenstrualCycle>, undefined>;
 
-  useEffect(() => {
-    if (saved) {
-      setDraft({
+const openingForm = (saved: SavedCycle, today: Calendar): CycleForm =>
+  saved
+    ? {
         periodDays: saved.periodDays,
         cycleDays: saved.cycleDays,
         startCalendar: saved.startCalendar,
-      });
-      setReminder(saved.reminder);
-    }
-  }, [saved]);
+        reminder: saved.reminder,
+      }
+    : { ...DEFAULT_DRAFT(today), reminder: true };
+
+/** Mounted once the record has loaded: it opens on that, and a later sync leaves the draft alone. */
+function CycleSettings({ saved }: { saved: SavedCycle }) {
+  const router = useRouter();
+  const today = useToday();
+  const [opened] = useState(() => openingForm(saved, today));
+  const [draft, setDraft] = useState<CycleDraft>(opened);
+  const [reminder, setReminder] = useState(opened.reminder);
+  const [busy, setBusy] = useState(false);
+  const picker = useOpen();
+  const leave = useUnsavedGuard(cycleFormChanged({ ...draft, reminder }, opened));
 
   const problem = validateCycle(draft, today);
 
-  const save = async () => {
-    setBusy(true);
-    try {
-      const synced = await saveCycle({ ...draft, reminder });
-      haptic.success();
-      toast(synced ? "Saved and synced to your watch" : "Saved. It syncs when your watch connects");
-      if (saved === null) router.replace("/metric/cycle");
-      else goBack(router);
-    } catch {
-      toast("Could not save");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const save = () =>
+    withBusy(setBusy, async () => {
+      try {
+        const synced = await saveCycle({ ...draft, reminder });
+        haptic.success();
+        toast(cycleSavedText(synced));
+        leave();
+        if (saved === null) router.replace("/metric/cycle");
+        else goBack(router);
+      } catch {
+        toast("Could not save");
+      }
+    });
 
   return (
     <Screen title="Cycle settings" back>
@@ -134,6 +137,18 @@ function CycleEdit() {
       />
     </Screen>
   );
+}
+
+function CycleEdit() {
+  const saved = useMenstrualCycle();
+  if (saved === undefined) {
+    return (
+      <Screen title="Cycle settings" back>
+        {null}
+      </Screen>
+    );
+  }
+  return <CycleSettings saved={saved} />;
 }
 
 export default requireCycle(CycleEdit);

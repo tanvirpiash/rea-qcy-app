@@ -1,0 +1,27 @@
+diff --git a/android/src/main/java/com/bleplx/BlePlxModule.java b/android/src/main/java/com/bleplx/BlePlxModule.java
+index d4ef9c5eb505a67c7a565d9403e266d5ec4d5ccc..0f11804d7936045034a3e983eb7cd36d186c595a 100644
+--- a/android/src/main/java/com/bleplx/BlePlxModule.java
++++ b/android/src/main/java/com/bleplx/BlePlxModule.java
+@@ -125,6 +125,22 @@ public class BlePlxModule extends ReactContextBaseJavaModule {
+     promise.resolve(null);
+   }
+ 
++  // A JS reload builds a new module and adapter, and only this object is invalidated. Without this
++  // the old adapter keeps its GATT clients open and its monitors sending events.
++  @Override
++  public void invalidate() {
++    BleAdapter adapter = bleAdapter;
++    bleAdapter = null;
++    if (adapter != null) {
++      try {
++        adapter.destroyClient();
++      } catch (RuntimeException e) {
++        RxBleLog.e("BlePlx teardown failed: " + e.getMessage());
++      }
++    }
++    super.invalidate();
++  }
++
+   // Mark: Common --------------------------------------------------------------------------------
+ 
+   @ReactMethod

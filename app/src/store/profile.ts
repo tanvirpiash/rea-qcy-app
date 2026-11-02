@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { ensureHydrated } from "./hydration";
-import { settingsTableStorage } from "./persist";
+import { resetsWithDatabase, settingsTableStorage } from "./persist";
 import { useSettingsStore } from "./settings";
 import { DEFAULT_PROFILE, sanitizeProfile, type UserProfileState } from "./profileModel";
 
@@ -27,6 +27,8 @@ export const useProfileStore = create<UserProfileState & ProfileActions>()(
     },
   ),
 );
+
+resetsWithDatabase(useProfileStore);
 
 /** Work that reads the settings or the profile must not start on the defaults. */
 export const storesHydrated = async (): Promise<void> => {

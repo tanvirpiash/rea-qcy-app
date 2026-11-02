@@ -6,10 +6,12 @@ import { Pressable, View } from "react-native";
 import { Text } from "@/components";
 import { type Calendar, fromCalendar } from "@/health";
 import { haptic } from "@/lib/haptics";
+import { useSettingsStore } from "@/store";
 import { radius, space, useTheme } from "@/theme";
 
-import { dayOfMonth, monthName, weekdayLetter } from "./model/format";
-import { monthGrid, shiftMonth } from "./model/cycle";
+import { dayLabel, dayOfMonth, monthName, weekdayLetter } from "./model/format";
+import { clampMonth, monthGrid, shiftMonth } from "./model/cycle";
+import { MonthYearSheet } from "./MonthYearSheet";
 import { Pager } from "./ui";
 
 export interface DayMark {
@@ -18,7 +20,12 @@ export interface DayMark {
   outline?: string;
   /** Used with `background`. */
   onBackground?: string;
+  /** What the mark means, for TalkBack. */
+  label?: string;
 }
+
+/** Keeps a 40 circle clear of its neighbours on a 360 dp card, where a column is about 40 wide. */
+const DAY_HIT_SLOP = { top: 4, bottom: 4 };
 
 export function MonthCalendar({
   selected,
@@ -37,16 +44,20 @@ export function MonthCalendar({
   onMonthChange?(year: number, monthIndex: number): void;
 }) {
   const { colors } = useTheme();
+  const weekStart = useSettingsStore((s) => s.weekStart);
   const [page, setPage] = useState(() => {
     const d = selected ? fromCalendar(selected) : new Date();
     return { year: d.getFullYear(), monthIndex: d.getMonth() };
   });
-  const go = (by: number) => {
-    const next = shiftMonth(page.year, page.monthIndex, by);
+  const [picking, setPicking] = useState(false);
+  const turnTo = (next: { year: number; monthIndex: number }) => {
     setPage(next);
     onMonthChange?.(next.year, next.monthIndex);
   };
-  const cells = monthGrid(page.year, page.monthIndex);
+  const go = (by: number) => turnTo(shiftMonth(page.year, page.monthIndex, by));
+  // Limits on both sides give the picker its range of years.
+  const range = min !== undefined && max !== undefined ? { min, max } : null;
+  const cells = monthGrid(page.year, page.monthIndex, weekStart);
   const nextFirst = shiftMonth(page.year, page.monthIndex, 1);
   const canGoNext =
     !max || `${nextFirst.year}${String(nextFirst.monthIndex + 1).padStart(2, "0")}01` <= max;
@@ -57,6 +68,7 @@ export function MonthCalendar({
         onPrevious={() => go(-1)}
         onNext={() => go(1)}
         canGoNext={canGoNext}
+        onLabelPress={range ? () => setPicking(true) : undefined}
       />
       <View style={{ flexDirection: "row" }}>
         {cells.slice(0, 7).map((cell) => (
@@ -82,7 +94,11 @@ export function MonthCalendar({
             <View key={cell.calendar} style={{ width: `${100 / 7}%`, alignItems: "center" }}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={[dayLabel(cell.calendar), dayMark?.label]
+                  .filter(Boolean)
+                  .join(", ")}
                 accessibilityState={{ selected: isSelected, disabled }}
+                hitSlop={DAY_HIT_SLOP}
                 disabled={disabled}
                 onPress={() => {
                   haptic.select();
@@ -91,7 +107,7 @@ export function MonthCalendar({
                 style={{
                   width: 40,
                   height: 40,
-                  margin: 2,
+                  marginVertical: 2,
                   alignItems: "center",
                   justifyContent: "center",
                   borderRadius: radius.pill,
@@ -115,6 +131,17 @@ export function MonthCalendar({
           );
         })}
       </View>
+      {range && (
+        <MonthYearSheet
+          visible={picking}
+          year={page.year}
+          monthIndex={page.monthIndex}
+          min={range.min}
+          max={range.max}
+          onPick={(year, monthIndex) => turnTo(clampMonth(year, monthIndex, range.min, range.max))}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </View>
   );
 }

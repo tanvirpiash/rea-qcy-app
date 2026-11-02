@@ -17,12 +17,12 @@ import {
   Button,
   Card,
   EmptyState,
-  ErrorScreen,
   ListRow,
   Screen,
   Skeleton,
   Text,
   toast,
+  toastOnFailure,
   Section,
   Notice,
   SectionTitle,
@@ -44,7 +44,7 @@ import { haptic } from "@/lib/haptics";
 import { useDeviceStore } from "@/store";
 import { ICON_STROKE, iconSize, radius, space, useTheme } from "@/theme";
 
-export const ErrorBoundary = ErrorScreen;
+const OPEN_FAILED = "Could not open that setting";
 
 const ICONS: Partial<Record<PermissionItem["key"], LucideIcon>> = {
   nearbyDevices: Bluetooth,
@@ -123,7 +123,7 @@ export default function Permissions() {
           title="Bluetooth is off"
           messages={["Your devices cannot connect until it is on."]}
           actionLabel="Open Bluetooth settings"
-          onAction={() => void openBluetooth()}
+          onAction={() => toastOnFailure(openBluetooth(), OPEN_FAILED)}
         />
       )}
       {next && (
@@ -164,7 +164,11 @@ export default function Permissions() {
         ))}
       </Section>
       {missing.length > 0 && (
-        <Button label="Open app info" variant="secondary" onPress={() => void openAppInfo()} />
+        <Button
+          label="Open app info"
+          variant="secondary"
+          onPress={() => toastOnFailure(openAppInfo(), OPEN_FAILED)}
+        />
       )}
       {missing.length > 0 && (
         <Text variant="label" tone="muted">
@@ -179,7 +183,7 @@ export default function Permissions() {
             <Button
               label="Open notification access"
               variant="secondary"
-              onPress={() => void openNotificationAccess()}
+              onPress={() => toastOnFailure(openNotificationAccess(), OPEN_FAILED)}
             />
           </Card>
         </>

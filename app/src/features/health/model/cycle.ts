@@ -10,6 +10,7 @@ import {
   dayOfWeek,
   fromCalendar,
   toCalendar,
+  type WeekStart,
 } from "@/health";
 import type { Gender } from "@/store/profileModel";
 
@@ -52,10 +53,10 @@ export interface MonthCell {
   outside: boolean;
 }
 
-/** Six rows of seven days from `WEEK_START`, always the same height so paging does not jump. */
-export function monthGrid(year: number, monthIndex: number): MonthCell[] {
+/** Six rows of seven days from `weekStart`, always the same height so paging does not jump. */
+export function monthGrid(year: number, monthIndex: number, weekStart: WeekStart): MonthCell[] {
   const first = toCalendar(new Date(year, monthIndex, 1));
-  const start = addDays(first, -dayOfWeek(first));
+  const start = addDays(first, -dayOfWeek(first, weekStart));
   return Array.from({ length: 42 }, (_, i) => {
     const calendar = addDays(start, i);
     return { calendar, outside: fromCalendar(calendar).getMonth() !== monthIndex };
@@ -65,6 +66,20 @@ export function monthGrid(year: number, monthIndex: number): MonthCell[] {
 export function shiftMonth(year: number, monthIndex: number, by: number) {
   const d = new Date(year, monthIndex + by, 1);
   return { year: d.getFullYear(), monthIndex: d.getMonth() };
+}
+
+/** The nearest month inside `min` to `max`, so a picked month never opens with every day disabled. */
+export function clampMonth(year: number, monthIndex: number, min: Calendar, max: Calendar) {
+  const key = (y: number, m: number) => y * 12 + m;
+  const edge = (calendar: Calendar) => ({
+    year: Number(calendar.slice(0, 4)),
+    monthIndex: Number(calendar.slice(4, 6)) - 1,
+  });
+  const low = edge(min);
+  const high = edge(max);
+  if (key(year, monthIndex) < key(low.year, low.monthIndex)) return low;
+  if (key(year, monthIndex) > key(high.year, high.monthIndex)) return high;
+  return { year, monthIndex };
 }
 
 /** Cycle number of a day, 0 for the recorded one. */

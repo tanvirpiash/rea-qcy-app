@@ -3,10 +3,11 @@
 import { GripVertical, Minus, Plus } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 
-import { Button, IconButton, Sheet, Text } from "@/components";
+import { Button, confirm, IconButton, Sheet, Text } from "@/components";
 import { haptic } from "@/lib/haptics";
+import { useLatestCallback } from "@/lib/useLatestCallback";
 import { DEFAULT_SETTINGS, type TodayCard, useProfileStore, useSettingsStore } from "@/store";
 import { ICON_STROKE, iconSize, MIN_TAP, radius, ROW_HEIGHT, space, useTheme } from "@/theme";
 
@@ -22,6 +23,8 @@ import {
 } from "../model/cards";
 
 const ROW = ROW_HEIGHT;
+/** Rows are one fixed height, which the drag maths needs. */
+const ROW_FONT_SCALE = 1.3;
 
 function Row({
   card,
@@ -45,12 +48,15 @@ function Row({
   onMove(to: number): void;
 }) {
   const { colors } = useTheme();
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(4)
-    .onUpdate((e) => onDrag(e.translationY))
-    .onEnd((e) => onDrop(e.translationY))
-    .onFinalize(() => onDrag(0));
+  const drag = useLatestCallback(onDrag);
+  const drop = useLatestCallback(onDrop);
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 4,
+    onUpdate: (e) => drag(e.translationY),
+    onDeactivate: (e) => drop(e.translationY),
+    onFinalize: () => drag(0),
+  });
   return (
     <View
       style={{
@@ -87,7 +93,9 @@ function Row({
           <GripVertical size={iconSize.md} color={colors.textMuted} strokeWidth={ICON_STROKE} />
         </View>
       </GestureDetector>
-      <Text style={{ flex: 1 }}>{CARD_TITLES[card]}</Text>
+      <Text numberOfLines={1} maxFontSizeMultiplier={ROW_FONT_SCALE} style={{ flex: 1 }}>
+        {CARD_TITLES[card]}
+      </Text>
       <IconButton
         icon={Minus}
         label={`Hide ${CARD_TITLES[card]}`}
@@ -108,6 +116,16 @@ export function CustomizeSheet({ visible, onClose }: { visible: boolean; onClose
   const cards = customisableCards(stored, gender);
   const hidden = hiddenCards(stored, gender);
   const save = (next: TodayCard[]) => update({ todayCards: keepUnavailable(next, stored, gender) });
+
+  const reset = async () => {
+    const yes = await confirm({
+      title: "Reset Today?",
+      message: "Your card order and hidden cards go back to the default.",
+      confirmLabel: "Reset",
+      destructive: true,
+    });
+    if (yes) save([...DEFAULT_SETTINGS.todayCards]);
+  };
 
   const shiftOf = (index: number): number => {
     if (!drag) return 0;
@@ -179,11 +197,7 @@ export function CustomizeSheet({ visible, onClose }: { visible: boolean; onClose
             ))}
           </View>
         )}
-        <Button
-          label="Reset to default"
-          variant="secondary"
-          onPress={() => save([...DEFAULT_SETTINGS.todayCards])}
-        />
+        <Button label="Reset to default" variant="secondary" onPress={() => void reset()} />
       </View>
     </Sheet>
   );

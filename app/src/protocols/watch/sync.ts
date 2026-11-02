@@ -16,6 +16,8 @@ import {
   buildSleepRows,
   deviceZoneOffset,
   getSleepHistory,
+  SLEEP_TYPE,
+  type SleepRecord,
   type SleepRow,
   type SleepSession,
   summarizeSleep,
@@ -53,9 +55,15 @@ export interface SyncRange {
   end: number;
 }
 
+/** Far enough back that a sync during the night still gets the whole of it. */
+const SLEEP_LOOKBACK_SECONDS = 86400;
+/** A range starts here, the hour least likely to fall inside any sleep. */
+const LOCAL_NOON_SECONDS = 43200;
+
 /**
- * Spec 5d.15. Ranges overlap on purpose, so callers upsert. Sleep restarts from local midnight of
- * the cursor day, minus the overlap, which is 23:00 the day before.
+ * Spec 5d.15. Ranges overlap on purpose, so callers upsert. Sleep starts at the last local noon at
+ * least a day before the cursor. The vendor's 23:00 assumes a rare sync: at one every 20 minutes
+ * the cursor passes midnight with the night already running, and an earlier bedtime would be lost.
  */
 export function computeSyncRange(
   kind: SyncKind,
@@ -70,8 +78,10 @@ export function computeSyncRange(
   }
   let from = cursor ?? now - SYNC_FIRST_RUN_SECONDS;
   if (kind === "sleep") {
+    from -= SLEEP_LOOKBACK_SECONDS;
     const offset = zone(from);
-    from = Math.floor((from + offset) / 86400) * 86400 - offset;
+    const days = Math.floor((from + offset - LOCAL_NOON_SECONDS) / 86400);
+    return { start: days * 86400 + LOCAL_NOON_SECONDS - offset, end: now };
   }
   return { start: from - SYNC_OVERLAP_SECONDS, end: now };
 }
@@ -150,6 +160,24 @@ export async function syncFitness(
   };
 }
 
+/**
+ * Only whole sleeps go further, because a saved session replaces the stored ones it overlaps. A run
+ * with no END is a night still in progress: it comes back complete once the watch closes it. A
+ * first run with no START was cut by the range, and an earlier sync has the whole of it.
+ */
+export function completeSleepRuns(records: SleepRecord[]): SleepRecord[] {
+  const out: SleepRecord[] = [];
+  let run: SleepRecord[] = [];
+  for (const record of records) {
+    if (record.type === SLEEP_TYPE.start) run = [record];
+    else run.push(record);
+    if (record.type !== SLEEP_TYPE.end) continue;
+    if (out.length > 0 || run[0]!.type === SLEEP_TYPE.start) out.push(...run);
+    run = [];
+  }
+  return out;
+}
+
 export interface SleepSyncResult {
   rows: SleepRow[];
   sessions: SleepSession[];
@@ -163,7 +191,7 @@ export async function syncSleep(
   zone: ZoneOffset = deviceZoneOffset,
 ): Promise<SleepSyncResult> {
   const records = await run(getSleepHistory(range.start, range.end));
-  const rows = buildSleepRows(records, zone);
+  const rows = buildSleepRows(completeSleepRuns(records), zone);
   return { rows, sessions: summarizeSleep(rows), nextCursor: nextCursor(now) };
 }
 

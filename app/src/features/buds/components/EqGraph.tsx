@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { runOnJS } from "react-native-reanimated";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Circle, Line, Path, Text as SvgText } from "react-native-svg";
 
 import { haptic } from "@/lib/haptics";
+import { useLatestCallback } from "@/lib/useLatestCallback";
 import type { PanelEqLayout } from "@/protocols/buds/panel";
 import { type as typeScale, useTheme } from "@/theme";
 
@@ -88,15 +89,44 @@ export function EqGraph({
     changed.current = false;
   };
 
-  const pan = Gesture.Pan()
-    .minDistance(0)
-    .onBegin((e) => runOnJS(touch)("start", e.x, e.y))
-    .onUpdate((e) => runOnJS(touch)("move", e.x, e.y))
-    .onFinalize(() => runOnJS(release)());
+  const moveBand = useLatestCallback(touch);
+  const finish = useLatestCallback(release);
+  const pan = usePanGesture({
+    minDistance: 0,
+    onBegin: (e) => {
+      "worklet";
+      scheduleOnRN(moveBand, "start", e.x, e.y);
+    },
+    onUpdate: (e) => {
+      "worklet";
+      scheduleOnRN(moveBand, "move", e.x, e.y);
+    },
+    onFinalize: () => {
+      "worklet";
+      scheduleOnRN(finish);
+    },
+  });
 
   const graph = (
     <View
+      accessible
       accessibilityLabel="Equaliser curve"
+      accessibilityHint={
+        editable ? "Choose a band with actions, then raise or lower it" : undefined
+      }
+      accessibilityActions={
+        editable
+          ? [
+              { name: "nextBand", label: "Next band" },
+              { name: "previousBand", label: "Previous band" },
+            ]
+          : undefined
+      }
+      onAccessibilityAction={(e) => {
+        const by = e.nativeEvent.actionName === "nextBand" ? 1 : -1;
+        const next = activeBand === null ? 0 : activeBand + by;
+        onActiveBand?.(Math.min(count - 1, Math.max(0, next)));
+      }}
       accessibilityValue={{
         text: gains.map((g, i) => `${frequencyLabel(eq.frequencies[i]!)}: ${g} dB`).join(", "),
       }}

@@ -9,8 +9,13 @@ export interface WatchState {
   deviceInfo: DeviceInfo | null;
   /** Empty until read. Compare with the cloud firmware check. */
   firmwareVersion: string;
-  /** Today, from the watch. */
+  /** The day's totals, from the watch. */
   summary: MotionSummary | null;
+  /**
+   * The day `summary` was read on, kept as text: working it out later from a timestamp would give
+   * a different day once the time zone has moved.
+   */
+  summaryDay: string | null;
   /** Latest pushed heart rate. */
   liveHeartRate: { rate: number; time: number } | null;
   /** Latest camera request: 1 open, 2 take photo, 3 close. `seq` changes on each. */
@@ -32,6 +37,7 @@ export const initialWatchState = (): WatchState => ({
   deviceInfo: null,
   firmwareVersion: "",
   summary: null,
+  summaryDay: null,
   liveHeartRate: null,
   camera: null,
   findPhoneRinging: false,

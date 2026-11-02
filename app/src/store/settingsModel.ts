@@ -1,4 +1,5 @@
 import { PRODUCTS } from "../data/products";
+import { DEFAULT_WEEK_START, WEEK_STARTS, type WeekStart } from "../health/calendar";
 
 const d = PRODUCTS.watch;
 
@@ -91,6 +92,8 @@ export interface AppSettings {
   weatherPlace: WeatherPlace | null;
   autoStart: boolean;
   appearance: "system" | "light" | "dark";
+  /** First day of every week the app shows. Display and grouping only: never sent to the watch. */
+  weekStart: WeekStart;
 
   /** Buds, persisted for the protocol client. */
   budsBaseMasterGainDb: number | null;
@@ -150,6 +153,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   weatherPlace: null,
   autoStart: true,
   appearance: "system",
+  weekStart: DEFAULT_WEEK_START,
   budsBaseMasterGainDb: null,
   budsAuthOnTimeout: false,
   budsReadyNotify: true,
@@ -172,9 +176,10 @@ const NULLABLE_TYPE: Partial<Record<keyof AppSettings, string>> = {
   budsBaseMasterGainDb: "number",
 };
 
-const ONE_OF: Partial<Record<keyof AppSettings, readonly string[]>> = {
+const ONE_OF: Partial<Record<keyof AppSettings, readonly unknown[]>> = {
   units: ["metric", "imperial"],
   appearance: ["system", "light", "dark"],
+  weekStart: WEEK_STARTS,
 };
 
 const isPlace = (value: unknown): value is WeatherPlace => {
@@ -193,8 +198,8 @@ function keeps(key: keyof AppSettings, value: unknown): boolean {
   if (key === "weatherPlace") return isPlace(value);
   const expected = NULLABLE_TYPE[key] ?? typeof DEFAULT_SETTINGS[key];
   if (typeof value !== expected) return false;
-  if (typeof value === "number") return Number.isFinite(value);
-  return ONE_OF[key]?.includes(value as string) ?? true;
+  if (typeof value === "number" && !Number.isFinite(value)) return false;
+  return ONE_OF[key]?.includes(value) ?? true;
 }
 
 /**
@@ -233,6 +238,7 @@ const APP_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof AppSetti
   "seenGuides",
   "todayCards",
   "weatherPlace",
+  "weekStart",
 ]);
 
 const NOTIFICATION_FILTER_SETTINGS: readonly (keyof AppSettings)[] = [

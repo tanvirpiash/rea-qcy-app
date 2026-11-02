@@ -5,7 +5,12 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import {
+  GestureDetector,
+  useCompetingGestures,
+  usePanGesture,
+  useTapGesture,
+} from "react-native-gesture-handler";
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -15,12 +20,15 @@ import Animated, {
 import Svg, { Line } from "react-native-svg";
 
 import { haptic } from "../../lib/haptics";
+import { useLatestCallback } from "../../lib/useLatestCallback";
 import { motion, radius, space, useTheme } from "../../theme";
 import { Text } from "../Text";
 import { type Domain, labelIndices, scale, ticks } from "./scale";
 
 export const AXIS_WIDTH = 40;
 export const LABEL_HEIGHT = 20;
+/** Axes sit in fixed space, and the numbers are also in the scrub label. */
+const AXIS_FONT_SCALE = 1.2;
 
 export interface PlotSize {
   width: number;
@@ -98,15 +106,20 @@ export function ChartFrame(props: ChartFrameProps) {
   };
 
   // Horizontal only: vertical drags must still scroll the screen.
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .activeOffsetX([-6, 6])
-    .failOffsetY([-14, 14])
-    .onUpdate((e) => update(e.x))
-    .onFinalize(release);
-  const tap = Gesture.Tap()
-    .runOnJS(true)
-    .onEnd((e) => update(e.x));
+  const select = useLatestCallback(update);
+  const clear = useLatestCallback(release);
+  const pan = usePanGesture({
+    runOnJS: true,
+    activeOffsetX: [-6, 6],
+    failOffsetY: [-14, 14],
+    onUpdate: (e) => select(e.x),
+    onFinalize: () => clear(),
+  });
+  const tap = useTapGesture({
+    runOnJS: true,
+    onDeactivate: (e) => select(e.x),
+  });
+  const scrub = useCompetingGestures(pan, tap);
 
   const active = selected === null ? null : selection(selected, plot);
   const tooltipLeft = active
@@ -137,6 +150,7 @@ export function ChartFrame(props: ChartFrameProps) {
             <Text
               key={tick}
               variant="caption"
+              maxFontSizeMultiplier={AXIS_FONT_SCALE}
               tone="muted"
               numeric
               style={{
@@ -150,7 +164,7 @@ export function ChartFrame(props: ChartFrameProps) {
               {formatTick(tick)}
             </Text>
           ))}
-          <GestureDetector gesture={Gesture.Race(pan, tap)}>
+          <GestureDetector gesture={scrub}>
             <View style={{ width: plot.width, height: plot.height }}>
               <Animated.View
                 style={[
@@ -202,6 +216,7 @@ export function ChartFrame(props: ChartFrameProps) {
             <Text
               key={index}
               variant="caption"
+              maxFontSizeMultiplier={AXIS_FONT_SCALE}
               tone="muted"
               numeric
               numberOfLines={1}

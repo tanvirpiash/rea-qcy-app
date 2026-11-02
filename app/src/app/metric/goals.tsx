@@ -1,4 +1,4 @@
-import { Card, ErrorScreen, Screen, SwitchRow, Text, Section, Labeled } from "@/components";
+import { Card, Screen, SwitchRow, Text, Section, Labeled } from "@/components";
 import { kmToMiles, milesToKm } from "@/health";
 import { Stepper } from "@/features/health/ui";
 import { OfflineNote } from "@/features/devices/DeviceLink";
@@ -7,8 +7,6 @@ import { ACTIVE_GOAL, CALORIE_GOAL, DISTANCE_GOAL, STEP_GOAL } from "@/features/
 import { useHealthPrefs } from "@/features/health/store";
 import { useSettingsStore } from "@/store";
 import { space } from "@/theme";
-
-export const ErrorBoundary = ErrorScreen;
 
 export default function Goals() {
   const stepTask = useSettingsStore((s) => s.stepTask);

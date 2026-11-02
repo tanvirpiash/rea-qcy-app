@@ -1,20 +1,11 @@
 import { useRouter } from "expo-router";
 import { Link2, ShieldAlert, UserRound } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { RefreshControl, View } from "react-native";
 import Animated, { FadeInDown, LinearTransition } from "react-native-reanimated";
 
-import {
-  EmptyState,
-  ErrorScreen,
-  ListRow,
-  Screen,
-  toast,
-  Section,
-  useRefreshColors,
-} from "@/components";
+import { EmptyState, ListRow, Screen, toast, Section, useRefreshColors } from "@/components";
 import { DeviceGate, OfflineNote } from "@/features/devices/DeviceLink";
-import { flushCycle } from "@/features/health/cycleSync";
 import { useToday } from "@/features/health/hooks";
 import { TodayBudsCard } from "@/features/buds";
 import { bentoRows, visibleCards } from "@/features/health/model/cards";
@@ -37,6 +28,7 @@ import { pullSync } from "@/features/watch/session";
 import { missingEssential, permissionItems } from "@/features/me/model/permissions";
 import { usePermissionHealth } from "@/features/me/permissionActions";
 import { haptic } from "@/lib/haptics";
+import { withBusy } from "@/lib/withBusy";
 import {
   type TodayCard,
   useDeviceStore,
@@ -45,8 +37,6 @@ import {
   useWatchStore,
 } from "@/store";
 import { motion, space, useTheme } from "@/theme";
-
-export const ErrorBoundary = ErrorScreen;
 
 export default function Today() {
   const router = useRouter();
@@ -61,7 +51,7 @@ export default function Today() {
   const profileDone = useProfileStore((s) => s.completed);
   const gender = useProfileStore((s) => s.gender);
   const summary = useWatchStore((s) => s.summary);
-  const lastSyncAt = useDeviceStore((s) => s.lastSyncAt);
+  const summaryDay = useWatchStore((s) => s.summaryDay);
   const { rows, stored } = useActivityToday(today);
   const customise = useOpen();
   const { health } = usePermissionHealth();
@@ -69,12 +59,7 @@ export default function Today() {
   const [pulling, setPulling] = useState(false);
   const refreshColors = useRefreshColors();
 
-  useEffect(() => {
-    // Retried on the next connect: the pending flag stays set.
-    if (watchConnected) flushCycle().catch(() => undefined);
-  }, [watchConnected, gender]);
-
-  const activity = todayActivity(summaryForToday(summary, lastSyncAt, today), stored, rows ?? []);
+  const activity = todayActivity(summaryForToday(summary, summaryDay, today), stored, rows ?? []);
   const active = activeMinutes(rows ?? []);
 
   const sync = async () => {
@@ -82,15 +67,14 @@ export default function Today() {
       toast("Connect your watch to sync");
       return;
     }
-    setPulling(true);
-    try {
-      await pullSync();
-      haptic.success();
-    } catch {
-      toast("Sync failed");
-    } finally {
-      setPulling(false);
-    }
+    await withBusy(setPulling, async () => {
+      try {
+        await pullSync();
+        haptic.success();
+      } catch {
+        toast("Sync failed");
+      }
+    });
   };
 
   const openCustomise = () => {

@@ -10,10 +10,11 @@ import {
   Card,
   ConnectionDot,
   EmptyState,
-  ErrorScreen,
   HeroAnchor,
   Screen,
+  Skeleton,
   Text,
+  toastOnFailure,
   useHeroSource,
   Notice,
 } from "@/components";
@@ -23,9 +24,7 @@ import { openAppInfo } from "@/features/me/permissionActions";
 import { LAST_KNOWN } from "@/features/devices/linkState";
 import { useBlePermission } from "@/permissions";
 import { type DeviceSlot, useDeviceStore } from "@/store";
-import { space } from "@/theme";
-
-export const ErrorBoundary = ErrorScreen;
+import { radius, space } from "@/theme";
 
 function ProductCard({
   kind,
@@ -73,10 +72,19 @@ export default function Devices() {
   const { granted, refused, request } = useBlePermission();
   const bothBound = watch.bound !== null && buds.bound !== null;
   const startFailed = useDeviceStore((s) => s.startFailed && !s.loaded);
+  const loaded = useDeviceStore((s) => s.loaded);
   if (startFailed) {
     return (
       <Screen title="Devices" inTabs>
         <DeviceGate kind="watch" />
+      </Screen>
+    );
+  }
+  if (!loaded) {
+    return (
+      <Screen title="Devices" inTabs>
+        <Skeleton height={136} rounded={radius.card} />
+        <Skeleton height={136} rounded={radius.card} />
       </Screen>
     );
   }
@@ -90,7 +98,9 @@ export default function Devices() {
               : "Allow Nearby devices so the app can find and connect to your watch and earbuds.",
           ]}
           actionLabel={refused ? "Open app info" : "Allow"}
-          onAction={() => void (refused ? openAppInfo() : request())}
+          onAction={() =>
+            toastOnFailure(refused ? openAppInfo() : request(), "Could not open that setting")
+          }
         />
       )}
       {watch.bound && (

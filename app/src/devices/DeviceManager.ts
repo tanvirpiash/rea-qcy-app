@@ -6,8 +6,9 @@
  * Sync runs when a session comes up, when the watch reports new data, when the app returns to the
  * foreground, on pull to refresh, and on a slow native alarm while the watch is connected, for data
  * the watch never announced. JS timers stop while the CPU sleeps, so that alarm is native and
- * wakes the phone for a tick; everything else is event-driven. Watch settings flow through
- * `reconcile`.
+ * wakes the phone for a tick. The same alarm runs, faster, while a wanted device is down, because
+ * nothing else would retry until the screen came on. Everything else is event-driven. Watch
+ * settings flow through `reconcile`.
  */
 
 import type {
@@ -52,8 +53,9 @@ import {
 } from "./deviceStatus";
 import type { NativeBridge } from "./nativeBridge";
 import { PhoneBridge } from "./phoneBridge";
-import { ConnectDeadlineError, ConnectionSupervisor } from "./supervisor";
+import { ATTEMPT_DEADLINE_MS, ConnectDeadlineError, ConnectionSupervisor } from "./supervisor";
 import { syncWatchHistory } from "./sync";
+import { WakeLocks } from "./wakeLocks";
 import {
   adoptWatchValues,
   type AppliedConfig,
@@ -68,9 +70,21 @@ const ADAPTER_SETTLE_MS = 1_500;
 const SYNC_WAKE_LOCK_MS = 3 * 60_000;
 /** Often enough that Today is never far behind, rare enough to leave the radio and CPU alone. */
 export const PERIODIC_SYNC_MS = 20 * 60_000;
-/** Alarms are inexact. A sync this close to the interval counts as due. */
-const PERIODIC_SYNC_SLACK_MS = 60_000;
+/**
+ * How often the alarm retries a device that is down. Doze allows about one such alarm per 9 minutes
+ * anyway. Worn all day, a watch that is down is the exception and costs a short connect attempt on
+ * each. Buds are down whenever they are in the case, so they wait far longer: adverts and classic
+ * audio coming up are what reconnect them, and this only catches what those miss.
+ */
+export const RECONNECT_WAKE_MS: Record<DeviceKind, number> = {
+  watch: 10 * 60_000,
+  buds: 30 * 60_000,
+};
+/** Alarms are inexact. Anything this close to its interval counts as due. */
+const ALARM_SLACK_MS = 60_000;
 const WEATHER_MIN_INTERVAL_MS = 5 * 60_000;
+/** One change can send both time broadcasts, and setting the clock by hand sends several. */
+const TIME_CHANGE_DEBOUNCE_MS = 2_000;
 const STALE_SCAN_MS = 15_000;
 /** Commands fail fast once the client is disposed, so this only covers the database writes. */
 const UNBIND_DRAIN_MS = 5_000;
@@ -97,12 +111,15 @@ export interface DeviceManagerDeps {
   budsPanel(firmwareVersion: string): Promise<PanelModel>;
   /** The screens' ANC path: optimistic, reconciled, and it keeps every control showing the same. */
   setAnc(composite: number): void;
+  /** Sends a cycle change held back while the watch was away. It stays pending on failure. */
+  flushCycle(): Promise<void>;
   calendarOf(epochSeconds: number): string;
   now?(): number;
   /** Overrides the notification's update throttle. */
   statusMinGapMs?: number;
   backoffDelays?: readonly number[];
   adapterSettleMs?: number;
+  timeChangeDebounceMs?: number;
   createWatch?(link: GattLink, options: WatchClientOptions): WatchClient;
   createBuds?(link: GattLink, options: BudsClientOptions): BudsClient;
 }
@@ -116,6 +133,8 @@ const WATCH_PHASE: Record<WatchConnectionState, DevicePhase> = {
   ready: "connected",
 };
 
+const DEVICE_KINDS: readonly DeviceKind[] = ["watch", "buds"];
+
 const lowestBudBattery = (state: Pick<BudsAdvert, "left" | "right"> | null): number | null => {
   if (!state) return null;
   const values = [state.left, state.right].filter((b) => b.available).map((b) => b.percent);
@@ -127,6 +146,11 @@ export class DeviceManager {
   private readonly createWatch: NonNullable<DeviceManagerDeps["createWatch"]>;
   private readonly createBuds: NonNullable<DeviceManagerDeps["createBuds"]>;
   private readonly phone: PhoneBridge;
+  private readonly wake: WakeLocks;
+  /** One per device: from a drop or the start of an attempt, until that attempt ends. */
+  private readonly retryLocks: Partial<Record<DeviceKind, () => void>> = {};
+  /** Undefined until sent: native may hold an alarm from before a JS reload. */
+  private armedWakeMs: number | null | undefined = undefined;
   private readonly supervisors: Record<DeviceKind, ConnectionSupervisor>;
   private watchClient: WatchClient | null = null;
   private budsClient: BudsClient | null = null;
@@ -149,6 +173,7 @@ export class DeviceManager {
   private storedSteps: { day: string; steps: number } | null = null;
   private storedHeartRate: HeartRateSample | null = null;
   private lastWeatherPush = Number.NEGATIVE_INFINITY;
+  private timeChangeTimer: ReturnType<typeof setTimeout> | null = null;
   /** Held from bind until the session is up, so the row exists before anything reads it. */
   private pendingBind: BoundDevice | null = null;
   private watchSaved: Promise<void> = Promise.resolve();
@@ -157,8 +182,15 @@ export class DeviceManager {
     this.now = deps.now ?? Date.now;
     this.createWatch = deps.createWatch ?? ((link, options) => new WatchClient(link, options));
     this.createBuds = deps.createBuds ?? ((link, options) => new BudsClient(link, options));
+    const { foregroundService } = deps.native;
+    this.wake = new WakeLocks({
+      now: this.now,
+      hold: (ms) => this.quietly(foregroundService.holdWakeLock(ms), "watch", "wake lock"),
+      release: () => this.quietly(foregroundService.releaseWakeLock(), "watch", "wake lock"),
+    });
     this.phone = new PhoneBridge({
       native: deps.native,
+      wake: this.wake,
       apps: deps.repos.notificationApps,
       watch: () => this.watch,
       settings: deps.settings,
@@ -187,7 +219,15 @@ export class DeviceManager {
         if (error instanceof ConnectDeadlineError) this.resetSession(kind);
         else patchSlot(kind, { phase: "disconnected" });
       },
-      onRetry: (nextRetryAt) => patchSlot(kind, { nextRetryAt }),
+      onRetry: (nextRetryAt) => {
+        patchSlot(kind, { nextRetryAt });
+        if (!this.supervisors[kind].seeking) this.releaseRetryLock(kind);
+        this.updateWakeAlarm();
+      },
+      onAttempt: (active) => {
+        if (active) this.holdForRetry(kind);
+        else this.releaseRetryLock(kind);
+      },
       now: this.now,
       delays: this.deps.backoffDelays,
     });
@@ -261,6 +301,7 @@ export class DeviceManager {
   private nudgeAll(): void {
     this.supervisors.watch.nudge();
     this.supervisors.buds.nudge();
+    this.updateWakeAlarm();
   }
 
   private onAdapterState(state: AdapterState): void {
@@ -274,6 +315,7 @@ export class DeviceManager {
       this.supervisors.buds.abort();
       this.resetSession("watch");
       this.resetSession("buds");
+      this.updateWakeAlarm();
     }
   }
 
@@ -287,22 +329,41 @@ export class DeviceManager {
     const { addListener } = this.deps.native;
     addListener("bluetoothAdapterState", ({ state }) => this.onAdapterState(state));
     addListener("serviceState", ({ running, error }) => {
-      // A refused start reports an error: retrying now would only be refused again.
-      if (!running && !error) void this.updateService();
+      if (running) {
+        // A service that stopped took the alarm with it.
+        this.armedWakeMs = undefined;
+        this.updateWakeAlarm();
+      } else if (!error) {
+        // A refused start reports an error: retrying now would only be refused again.
+        void this.updateService();
+      }
     });
     addListener("periodicTick", () => this.onPeriodicTick());
     addListener("notificationAction", (event) => this.onNotificationAction(event));
+    addListener("timeChanged", () => this.onTimeChanged());
     addListener("profileConnectionState", (event) => {
       // Classic audio came up, so the earbuds are out of the case and BLE will answer.
       const buds = useDeviceStore.getState().buds.bound;
       if (event.state === "connected" && event.address === buds?.classicMac)
         this.supervisors.buds.nudge();
     });
+    addListener("budsNearby", () => this.supervisors.buds.nudge());
+    addListener("bluetoothLinkUp", ({ address }) => this.onLinkUp(address));
     addListener("bondStateChanged", (event) => {
       const buds = useDeviceStore.getState().buds.bound;
       if (event.state === "bonded" && buds && event.address === buds.classicMac)
         void this.pairClassic(buds);
     });
+  }
+
+  /** Whichever device this was just came into reach. The address may be its classic or BLE side. */
+  private onLinkUp(address: string): void {
+    const { watch, buds } = useDeviceStore.getState();
+    const watchAddresses = [watch.bound?.deviceId, this.deps.settings().watchClassicMac];
+    if (watchAddresses.includes(address)) this.supervisors.watch.nudge();
+    if ([buds.bound?.deviceId, buds.bound?.classicMac].includes(address)) {
+      this.supervisors.buds.nudge();
+    }
   }
 
   private async openSession(kind: DeviceKind): Promise<void> {
@@ -512,6 +573,7 @@ export class DeviceManager {
         deviceInfo: null,
         firmwareVersion: "",
         summary: null,
+        summaryDay: null,
         bt3: null,
         findWatch: 0,
         configFailed: [],
@@ -584,16 +646,19 @@ export class DeviceManager {
     if (state === "ready") {
       this.supervisors.watch.up();
       this.watchSaved = this.markConnected();
-      this.setPeriodicSync(true);
+      // The setup can outlast the attempt that opened the session, and on a wake-up nothing else
+      // keeps the CPU up until the sync takes over.
+      const release = this.wake.acquire(SYNC_WAKE_LOCK_MS);
       this.quietly(
-        this.watchSaved.then(() => this.onWatchSession()),
+        this.watchSaved.then(() => this.onWatchSession()).finally(release),
         "watch",
         "session setup",
       );
     } else if (state === "disconnected") {
-      this.setPeriodicSync(false);
+      this.holdForRetry("watch");
       this.supervisors.watch.down();
     }
+    this.updateWakeAlarm();
   }
 
   private async markConnected(): Promise<void> {
@@ -629,6 +694,9 @@ export class DeviceManager {
     await this.refreshBluetoothCall();
     // History first: weather waits on the network, which must never hold up the watch's data.
     await this.syncNow();
+    await this.deps
+      .flushCycle()
+      .catch((error: unknown) => this.note("watch", `cycle: ${String(error)}`));
     await this.pushWeather(false);
   }
 
@@ -768,23 +836,83 @@ export class DeviceManager {
     if (this.now() - this.lastSync >= SYNC_DEBOUNCE_MS) void this.syncNow();
   }
 
-  private setPeriodicSync(on: boolean): void {
+  /** The phone's clock or zone moved. Screens recheck their day now, the devices once it settles. */
+  private onTimeChanged(): void {
+    // Measured across a clock set backwards, these gaps would hold both back until it caught up.
+    this.lastSync = Number.NEGATIVE_INFINITY;
+    this.lastWeatherPush = Number.NEGATIVE_INFINITY;
+    useDeviceStore.setState((state) => ({ clockChanges: state.clockChanges + 1 }));
+    if (this.timeChangeTimer !== null) clearTimeout(this.timeChangeTimer);
+    this.timeChangeTimer = setTimeout(() => {
+      this.timeChangeTimer = null;
+      this.quietly(this.afterTimeChange(), "watch", "time change");
+    }, this.deps.timeChangeDebounceMs ?? TIME_CHANGE_DEBOUNCE_MS);
+  }
+
+  /**
+   * A watch that is not ready gets the time when its session comes up. The sync waits for the time
+   * to land, and for any sync already running: until then the watch's totals are for its old day,
+   * and they would be saved under the phone's new one.
+   */
+  private async afterTimeChange(): Promise<void> {
+    await this.refreshStoredStatus();
+    this.refreshStatus();
+    const client = this.watch;
+    if (!client) return;
+    await client.syncTime();
+    await this.syncing;
+    await this.syncNow();
+    await this.pushWeather(false);
+  }
+
+  /** The shortest interval anything needs, null when nothing does. */
+  private wakeIntervalMs(): number | null {
+    const intervals = DEVICE_KINDS.filter((kind) => this.supervisors[kind].seeking).map(
+      (kind) => RECONNECT_WAKE_MS[kind],
+    );
+    if (this.watch) intervals.push(PERIODIC_SYNC_MS);
+    return intervals.length > 0 ? Math.min(...intervals) : null;
+  }
+
+  /** Only on a change: arming again pushes the pending alarm back, and states change often. */
+  private updateWakeAlarm(): void {
+    const interval = this.wakeIntervalMs();
+    if (interval === this.armedWakeMs) return;
+    this.armedWakeMs = interval;
     this.quietly(
-      this.deps.native.foregroundService.setPeriodicWake(on ? PERIODIC_SYNC_MS : null),
+      this.deps.native.foregroundService.setPeriodicWake(interval),
       "watch",
-      "periodic sync alarm",
+      "periodic alarm",
     );
   }
 
   /**
-   * The alarm woke the phone. Skips when an event-driven sync already ran, so a chatty watch costs
-   * no extra radio time, and hands the short native wake lock back straight away.
+   * The CPU stays up for the retry a drop is about to schedule, or for an attempt in progress.
+   * Timed to the attempt's own deadline, as the limit if a release never comes.
+   */
+  private holdForRetry(kind: DeviceKind): void {
+    if (!this.supervisors[kind].seeking) return;
+    this.releaseRetryLock(kind);
+    this.retryLocks[kind] = this.wake.acquire(ATTEMPT_DEADLINE_MS);
+  }
+
+  private releaseRetryLock(kind: DeviceKind): void {
+    this.retryLocks[kind]?.();
+    delete this.retryLocks[kind];
+  }
+
+  /**
+   * The alarm woke the phone. Retries what is down and syncs if no event-driven sync ran, so a
+   * chatty watch costs no extra radio time. With nothing to do the short native wake lock goes
+   * straight back.
    */
   private onPeriodicTick(): void {
-    const { foregroundService } = this.deps.native;
-    const due = this.now() - this.lastSync >= PERIODIC_SYNC_MS - PERIODIC_SYNC_SLACK_MS;
+    for (const kind of DEVICE_KINDS) {
+      this.supervisors[kind].retryIfDue(RECONNECT_WAKE_MS[kind] - ALARM_SLACK_MS);
+    }
+    const due = this.now() - this.lastSync >= PERIODIC_SYNC_MS - ALARM_SLACK_MS;
     if (due && this.watch) void this.syncNow();
-    else this.quietly(foregroundService.releaseWakeLock(), "watch", "wake lock release");
+    this.wake.settle();
   }
 
   /** Single flight, pull to refresh awaits it. The wake lock covers the screen-off case. */
@@ -799,16 +927,16 @@ export class DeviceManager {
   }
 
   private async runSync(client: WatchClient): Promise<void> {
-    const { native, repos, calendarOf } = this.deps;
+    const { repos, calendarOf } = this.deps;
     useDeviceStore.setState({ syncing: true });
-    await native.foregroundService.holdWakeLock(SYNC_WAKE_LOCK_MS).catch(() => {});
+    const release = this.wake.acquire(SYNC_WAKE_LOCK_MS);
     try {
       const summary = await syncWatchHistory(client, {
         repos,
         calendarOf,
         now: () => Math.floor(this.now() / 1000),
       });
-      useWatchStore.setState({ summary });
+      useWatchStore.setState({ summary, summaryDay: calendarOf(this.now() / 1000) });
       useDeviceStore.setState({ lastSyncAt: this.now() });
       await this.refreshStoredStatus();
       this.refreshStatus();
@@ -817,7 +945,7 @@ export class DeviceManager {
       if (error instanceof WatchTimeoutError) await client.checkAlive();
     } finally {
       useDeviceStore.setState({ syncing: false });
-      await native.foregroundService.releaseWakeLock().catch(() => {});
+      release();
     }
   }
 
@@ -875,10 +1003,12 @@ export class DeviceManager {
         );
       } else if (phase === "disconnected") {
         patchSlot("buds", { phase: "disconnected" });
+        this.holdForRetry("buds");
         this.supervisors.buds.down();
       } else if (phase === "connecting" || phase === "authenticating") {
         patchSlot("buds", { phase: "connecting" });
       }
+      this.updateWakeAlarm();
       void this.updateService();
     });
     client.on("battery", () => {
@@ -948,14 +1078,10 @@ export class DeviceManager {
 
   private watchInputs(device: BoundDevice): WatchInputs {
     const { watch, lastSyncAt } = useDeviceStore.getState();
-    const { batteryInfo, liveHeartRate, summary } = useWatchStore.getState();
-    const { calendarOf } = this.deps;
-    const today = calendarOf(this.now() / 1000);
+    const { batteryInfo, liveHeartRate, summary, summaryDay } = useWatchStore.getState();
+    const today = this.deps.calendarOf(this.now() / 1000);
     // The summary lives in memory, so after midnight it is yesterday's until the next sync.
-    const liveSteps =
-      summary && lastSyncAt !== null && calendarOf(lastSyncAt / 1000) === today
-        ? summary.steps
-        : null;
+    const liveSteps = summary && summaryDay === today ? summary.steps : null;
     const stored = this.storedSteps?.day === today ? this.storedSteps.steps : null;
     const heart = this.storedHeartRate;
     const heartRate =

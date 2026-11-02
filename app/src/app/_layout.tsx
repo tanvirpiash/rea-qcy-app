@@ -1,8 +1,5 @@
-import { Manrope_500Medium } from "@expo-google-fonts/manrope/500Medium";
-import { Manrope_600SemiBold } from "@expo-google-fonts/manrope/600SemiBold";
-import { Manrope_700Bold } from "@expo-google-fonts/manrope/700Bold";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import { useFonts } from "expo-font";
+import { NavigationBar } from "expo-navigation-bar";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -10,7 +7,6 @@ import { useEffect, useRef } from "react";
 import * as SystemUI from "expo-system-ui";
 import { Appearance, AppState } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { appearance as nativeAppearance } from "../../modules/qcy-native";
 import {
@@ -29,6 +25,10 @@ import { useDeviceStore, useSettingsStore } from "@/store";
 import { useTheme } from "@/theme";
 
 export const ErrorBoundary = ErrorScreen;
+
+/** A deep link opens over Today, so Back from it stays in the app. Used for deep links only. */
+/** `screenErrorBoundary` covers every route under the root, with the navigator still mounted. */
+export const unstable_settings = { anchor: "(tabs)", screenErrorBoundary: ErrorScreen };
 
 void SplashScreen.preventAutoHideAsync();
 wireQueryRuntime();
@@ -67,7 +67,7 @@ function useDeviceRuntime() {
  */
 function useAppearance() {
   const choice = useSettingsStore((s) => s.appearance);
-  const { scheme, colors } = useTheme();
+  const { colors } = useTheme();
   // The first value is the default, before the saved one arrives: Android already has the real one.
   const applied = useRef(false);
   useEffect(() => {
@@ -80,50 +80,41 @@ function useAppearance() {
   }, [choice]);
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(colors.bg).catch(() => undefined);
-    nativeAppearance.setNavigationBarLight(scheme === "light").catch(() => undefined);
-  }, [scheme, colors.bg]);
+  }, [colors.bg]);
 }
 
 export default function RootLayout() {
   const { scheme, colors } = useTheme();
   useAppearance();
-  const [fontsLoaded, fontError] = useFonts({
-    Manrope_500Medium,
-    Manrope_600SemiBold,
-    Manrope_700Bold,
-  });
-  const ready = fontsLoaded || fontError !== null;
   useDeviceRuntime();
   useEffect(() => {
-    if (ready) void SplashScreen.hideAsync();
-  }, [ready]);
-  if (!ready) return null;
+    SplashScreen.hide();
+  }, []);
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.bg }}>
-      <SafeAreaProvider>
-        <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
-          <StatusBar style={scheme === "dark" ? "light" : "dark"} />
-          <LockGate>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                animation: "slide_from_right",
-                animationDuration: 220,
-                contentStyle: { backgroundColor: colors.bg },
-              }}
-            >
-              <Stack.Screen name="(tabs)" />
-              {/* A slide would drag the destination under a flying shared element. */}
-              <Stack.Screen name="metric/[metric]" options={{ animation: "fade" }} />
-              <Stack.Screen name="watch" options={{ animation: "fade" }} />
-              <Stack.Screen name="buds/index" options={{ animation: "fade" }} />
-            </Stack>
-            <HeroLayer layer="root" />
-            <WatchCameraOpener />
-            <OverlayHost />
-          </LockGate>
-        </PersistQueryClientProvider>
-      </SafeAreaProvider>
+      <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
+        <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+        <NavigationBar style={scheme === "dark" ? "light" : "dark"} />
+        <LockGate>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              animation: "slide_from_right",
+              animationDuration: 220,
+              contentStyle: { backgroundColor: colors.bg },
+            }}
+          >
+            <Stack.Screen name="(tabs)" />
+            {/* A slide would drag the destination under a flying shared element. */}
+            <Stack.Screen name="metric/[metric]" options={{ animation: "fade" }} />
+            <Stack.Screen name="watch" options={{ animation: "fade" }} />
+            <Stack.Screen name="buds/index" options={{ animation: "fade" }} />
+          </Stack>
+          <HeroLayer layer="root" />
+          <WatchCameraOpener />
+          <OverlayHost />
+        </LockGate>
+      </PersistQueryClientProvider>
     </GestureHandlerRootView>
   );
 }

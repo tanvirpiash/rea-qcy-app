@@ -9,6 +9,7 @@ import { Button, confirm, ListRow, Screen, Section, toast } from "../../../compo
 import { PRODUCTS } from "../../../data/products";
 import { getDeviceManager } from "../../../devices";
 import { haptic } from "../../../lib/haptics";
+import { withBusy } from "../../../lib/withBusy";
 import { withTimeout } from "../../../lib/withTimeout";
 import { useDeviceStore, useWatchStore } from "../../../store";
 import { firmwareCheck, firmwareCopy } from "../../buds/firmwareStatus";
@@ -79,19 +80,18 @@ export function Device() {
       destructive: true,
     });
     if (!yes) return;
-    setBusy(true);
-    try {
-      await withTimeout(
-        getDeviceManager().then((manager) => manager.unbind("watch")),
-        UNBIND_DEADLINE_MS,
-      );
-      haptic.success();
-      router.dismissTo("/devices");
-    } catch {
-      toast("Could not remove the watch. Try again.");
-    } finally {
-      setBusy(false);
-    }
+    await withBusy(setBusy, async () => {
+      try {
+        await withTimeout(
+          getDeviceManager().then((manager) => manager.unbind("watch")),
+          UNBIND_DEADLINE_MS,
+        );
+        haptic.success();
+        router.dismissTo("/devices");
+      } catch {
+        toast("Could not remove the watch. Try again.");
+      }
+    });
   };
 
   return (

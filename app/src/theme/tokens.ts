@@ -8,7 +8,7 @@ export const palettes = {
     border: "#2A2F37",
     text: "#F2F3F5",
     textMuted: "#9BA3AE",
-    /** Below 4.5:1 on every surface: hints and disabled marks only, never readable text. */
+    /** Just over 4.5:1 on every surface: hints and disabled marks, not text to rely on. */
     textFaint: "#808995",
     accent: "#C6F135",
     onAccent: "#10140A",

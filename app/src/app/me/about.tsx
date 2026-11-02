@@ -1,13 +1,11 @@
 import Constants from "expo-constants";
-import { Globe, Watch } from "lucide-react-native";
+import { AudioWaveform, Globe } from "lucide-react-native";
 import { Linking, View } from "react-native";
 
-import { ErrorScreen, ListRow, Screen, Text, toast, Section } from "@/components";
+import { ListRow, Screen, Text, toast, Section } from "@/components";
 import { MEDICAL_NOTE } from "@/features/health/model/metricMeta";
 import { useDeviceStore, useWatchStore } from "@/store";
 import { ICON_STROKE, iconSize, radius, space, useTheme } from "@/theme";
-
-export const ErrorBoundary = ErrorScreen;
 
 const VENDOR_SITE = "https://www.qcy.com/";
 
@@ -31,7 +29,7 @@ export default function About() {
             backgroundColor: colors.surfaceRaised,
           }}
         >
-          <Watch size={iconSize.xxl} color={colors.accent} strokeWidth={ICON_STROKE} />
+          <AudioWaveform size={iconSize.xxl} color={colors.accent} strokeWidth={ICON_STROKE} />
         </View>
         <Text variant="heading">QCY</Text>
         <Text variant="label" tone="muted" numeric>

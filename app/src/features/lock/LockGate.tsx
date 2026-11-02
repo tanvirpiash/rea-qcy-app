@@ -1,7 +1,7 @@
 import * as ExpoLinking from "expo-linking";
 import { type Href, useRouter } from "expo-router";
 import { Lock } from "lucide-react-native";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { BackHandler, Keyboard, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -19,21 +19,21 @@ let waitingRoute: string | null = null;
 /** Mounted with the routes, after the navigator. */
 function WaitingLink() {
   const router = useRouter();
+  const open = useEffectEvent((route: string) => {
+    try {
+      router.navigate(route as Href);
+    } catch (error) {
+      console.warn("Could not open the waiting link", error);
+    }
+  });
+  // Runs once, when the routes first appear.
   useEffect(() => {
     const route = waitingRoute;
     waitingRoute = null;
     if (!route) return;
     // The navigator mounted in this same commit, so give it a turn to register.
-    const timer = setTimeout(() => {
-      try {
-        router.navigate(route as Href);
-      } catch (error) {
-        console.warn("Could not open the waiting link", error);
-      }
-    });
+    const timer = setTimeout(() => open(route));
     return () => clearTimeout(timer);
-    // Runs once, when the routes first appear.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return null;
 }

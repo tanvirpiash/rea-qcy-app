@@ -34,8 +34,8 @@ export function permissionItems(h: PermissionHealth): PermissionItem[] {
     },
     {
       key: "batteryExempt",
-      title: "Battery optimisation",
-      why: "Stops Android pausing the connection in the background.",
+      title: "Unrestricted battery",
+      why: "Tap Allow, then accept the system dialog, so Android doesn't pause the connection. The Allow background usage switch alone isn't enough.",
       granted: h.batteryExempt,
       action: "battery",
       essential: true,

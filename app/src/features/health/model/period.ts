@@ -8,6 +8,7 @@ import {
   monthOf,
   toCalendar,
   weekOf,
+  type WeekStart,
 } from "@/health";
 
 import { dayLabel, monthLabel, shortDay } from "./format";
@@ -20,9 +21,9 @@ export const PERIOD_OPTIONS = [
   { value: "month", label: "Month" },
 ] as const;
 
-export function periodOf(kind: PeriodKind, anchor: Calendar): DateRange {
+export function periodOf(kind: PeriodKind, anchor: Calendar, weekStart: WeekStart): DateRange {
   if (kind === "day") return { from: anchor, to: anchor };
-  return kind === "week" ? weekOf(anchor) : monthOf(anchor);
+  return kind === "week" ? weekOf(anchor, weekStart) : monthOf(anchor);
 }
 
 /** The anchor one period earlier or later. Months land on the 1st, so 31 Mar never skips Feb. */
@@ -34,12 +35,23 @@ export function shiftAnchor(kind: PeriodKind, anchor: Calendar, direction: -1 | 
 }
 
 /** The next period starts after today: the future holds no data. */
-export const canGoForward = (kind: PeriodKind, anchor: Calendar, today: Calendar): boolean =>
-  periodOf(kind, shiftAnchor(kind, anchor, 1)).from <= today;
+export const canGoForward = (
+  kind: PeriodKind,
+  anchor: Calendar,
+  today: Calendar,
+  weekStart: WeekStart,
+): boolean => periodOf(kind, shiftAnchor(kind, anchor, 1), weekStart).from <= today;
 
-export function periodLabel(kind: PeriodKind, anchor: Calendar, today: Calendar): string {
+export function periodLabel(
+  kind: PeriodKind,
+  anchor: Calendar,
+  today: Calendar,
+  weekStart: WeekStart,
+): string {
   if (kind === "day") return anchor === today ? "Today" : dayLabel(anchor);
   if (kind === "month") return monthLabel(anchor);
-  const { from, to } = weekOf(anchor);
-  return weekOf(today).from === from ? "This week" : `${shortDay(from)} – ${shortDay(to)}`;
+  const { from, to } = weekOf(anchor, weekStart);
+  return weekOf(today, weekStart).from === from
+    ? "This week"
+    : `${shortDay(from)} – ${shortDay(to)}`;
 }

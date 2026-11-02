@@ -3,7 +3,7 @@ import { Image } from "expo-image";
 import { Asset } from "expo-media-library";
 import { usePathname, useRouter } from "expo-router";
 import { Camera, SwitchCamera, X } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AppState, Pressable, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
@@ -41,12 +41,14 @@ export function WatchCameraOpener() {
   const pathname = usePathname();
   const seq = useWatchStore((s) => s.camera?.seq);
   const locked = useLockStore((s) => s.phase !== "unlocked");
+  const open = useEffectEvent(() => {
+    if (pathname !== ROUTE) router.push(ROUTE);
+  });
+  // Runs per request and on unlock, not per navigation.
   useEffect(() => {
     const step = cameraRequestToOpen(useWatchStore.getState().camera, handledSeq, locked);
     handledSeq = step.handledSeq;
-    if (step.open && pathname !== ROUTE) router.push(ROUTE);
-    // Runs per request and on unlock, not per navigation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (step.open) open();
   }, [seq, locked]);
   return null;
 }
@@ -54,6 +56,11 @@ export function WatchCameraOpener() {
 /** No permission needed: on Android 14 an app may add its own photos to the gallery. */
 async function saveToGallery(uri: string): Promise<void> {
   await Asset.create(uri);
+}
+
+async function capture(camera: CameraView | null) {
+  const take = camera?.takePictureAsync();
+  return take && withTimeout(take, PHOTO_DEADLINE_MS);
 }
 
 export function WatchCamera() {
@@ -86,34 +93,29 @@ export function WatchCamera() {
     flash.set(
       withSequence(withTiming(0.8, { duration: 60 }), withTiming(0, { duration: motion.fast })),
     );
-    try {
-      const take = camera.current?.takePictureAsync();
-      const photo = take && (await withTimeout(take, PHOTO_DEADLINE_MS));
-      if (photo) {
+    await capture(camera.current)
+      .then(async (photo) => {
+        if (!photo) return;
         setLast(photo.uri);
         haptic.success();
         await saveToGallery(photo.uri);
-      }
-    } catch {
-      toast("The photo was not saved");
-    } finally {
-      shooting.current = false;
-    }
+      })
+      .catch(() => toast("The photo was not saved"))
+      .finally(() => {
+        shooting.current = false;
+      });
   };
 
   // The latest closure: the watch's request must reach the camera as it is now.
-  const onRequest = useRef(shoot);
-  useEffect(() => {
-    onRequest.current = shoot;
+  const onRequest = useEffectEvent((instruction: number) => {
+    if (instruction === CAMERA_SHOOT) void shoot();
+    else if (instruction === CAMERA_CLOSE) goBack(router);
   });
 
   useEffect(() => {
     const request = useWatchStore.getState().camera;
     if (seq === firstSeq.current || !request) return;
-    if (request.instruction === CAMERA_SHOOT) void onRequest.current();
-    else if (request.instruction === CAMERA_CLOSE) goBack(router);
-    // `router` is stable for this screen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    onRequest(request.instruction);
   }, [seq]);
 
   useEffect(() => {

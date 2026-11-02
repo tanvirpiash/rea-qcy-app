@@ -3,21 +3,23 @@ import { useRouter } from "expo-router";
 import { Bug, Download, Info, Settings, ShieldCheck, UserRound } from "lucide-react-native";
 import { View } from "react-native";
 
-import { Card, ErrorScreen, ListRow, Screen, Text, Section } from "@/components";
+import { Card, ListRow, Screen, Text, Section } from "@/components";
 import { heightText, weightText } from "@/features/health/model/format";
 import { missingEssential, permissionItems } from "@/features/me/model/permissions";
 import { usePermissionHealth } from "@/features/me/permissionActions";
 import { useProfileStore, useSettingsStore } from "@/store";
 import { ICON_STROKE, iconSize, radius, space, useTheme } from "@/theme";
 
-export const ErrorBoundary = ErrorScreen;
-
 const AVATAR = 64;
 
 export default function Me() {
   const router = useRouter();
   const { colors } = useTheme();
-  const profile = useProfileStore();
+  const avatarUri = useProfileStore((s) => s.avatarUri);
+  const nickname = useProfileStore((s) => s.nickname);
+  const completed = useProfileStore((s) => s.completed);
+  const heightCm = useProfileStore((s) => s.heightCm);
+  const weightKg = useProfileStore((s) => s.weightKg);
   const units = useSettingsStore((s) => s.units);
   const { health } = usePermissionHealth();
   const missing = health ? missingEssential(permissionItems(health)) : 0;
@@ -38,9 +40,9 @@ export default function Me() {
             backgroundColor: colors.surfaceRaised,
           }}
         >
-          {profile.avatarUri ? (
+          {avatarUri ? (
             <Image
-              source={{ uri: profile.avatarUri }}
+              source={{ uri: avatarUri }}
               style={{ width: AVATAR, height: AVATAR }}
               accessibilityLabel="Your photo"
             />
@@ -50,11 +52,11 @@ export default function Me() {
         </View>
         <View style={{ flex: 1 }}>
           <Text variant="heading" numberOfLines={1}>
-            {profile.nickname || "Add your name"}
+            {nickname || "Add your name"}
           </Text>
           <Text variant="label" tone="muted" numeric>
-            {profile.completed
-              ? `${heightText(profile.heightCm, units)} · ${weightText(profile.weightKg, units)}`
+            {completed
+              ? `${heightText(heightCm, units)} · ${weightText(weightKg, units)}`
               : "Finish your profile"}
           </Text>
         </View>

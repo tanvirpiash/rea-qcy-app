@@ -17,6 +17,10 @@ const SIGNING_CONFIG = `        release {
 `;
 
 function applySigning(gradle) {
+  // Already done: a prebuild without --clean runs this on its own earlier output.
+  if (gradle.includes("signingConfig signingConfigs.release")) {
+    return gradle;
+  }
   const withConfig = gradle.replace(/signingConfigs \{\n/, (match) => match + SIGNING_CONFIG);
   const release = /(buildTypes \{[\s\S]*?release \{[\s\S]*?)signingConfig signingConfigs\.debug/;
   if (withConfig === gradle || !release.test(withConfig)) {
@@ -31,3 +35,4 @@ module.exports = function withReleaseSigning(config) {
     return next;
   });
 };
+module.exports.applySigning = applySigning;

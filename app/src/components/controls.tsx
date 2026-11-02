@@ -1,19 +1,21 @@
 /** Interactive primitives: Switch, SegmentedControl, Chip, Slider. All give haptic feedback. */
 
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
-import { Gesture, GestureDetector, State } from "react-native-gesture-handler";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   ReduceMotion,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 
 import { haptic } from "../lib/haptics";
+import { useLatestCallback } from "../lib/useLatestCallback";
 import { DISABLED_OPACITY, MIN_TAP, motion, radius, space, useTheme } from "../theme";
 import { ScalePressable } from "./Pressable";
+import { adjustedValue } from "./sliderMath";
 import { Text } from "./Text";
 
 const timing = { duration: motion.fast, reduceMotion: ReduceMotion.System };
@@ -162,11 +164,13 @@ export function SegmentedControl<T extends string>({
 
 export interface ChipProps {
   label: string;
+  /** Sits before the label, such as a small picture. */
+  leading?: ReactNode;
   selected?: boolean;
   onPress?(): void;
 }
 
-export function Chip({ label, selected, onPress }: ChipProps) {
+export function Chip({ label, leading, selected, onPress }: ChipProps) {
   const { colors } = useTheme();
   return (
     <ScalePressable
@@ -179,11 +183,15 @@ export function Chip({ label, selected, onPress }: ChipProps) {
       style={{
         minHeight: 36,
         paddingHorizontal: space.lg,
+        flexDirection: "row",
+        alignItems: "center",
         justifyContent: "center",
+        gap: space.sm,
         borderRadius: radius.pill,
         backgroundColor: selected ? colors.accent : colors.surfaceRaised,
       }}
     >
+      {leading}
       <Text variant="label" tone={selected ? "onAccent" : "text"}>
         {label}
       </Text>
@@ -200,6 +208,8 @@ export interface SliderProps {
   onChange?(value: number): void;
   /** On release: send to the device here. */
   onCommit(value: number): void;
+  /** A drag taken over by a scroll: nothing was committed, so drop any readout from `onChange`. */
+  onCancel?(): void;
   color?: string;
   label?: string;
 }
@@ -213,6 +223,7 @@ export function Slider({
   step = 1,
   onChange,
   onCommit,
+  onCancel,
   color,
   label,
 }: SliderProps) {
@@ -235,24 +246,55 @@ export function Slider({
       onChange?.(next);
     }
   };
-  // `onEnd` runs only for a pan that activated. A tap with no movement fails instead and a scroll
-  // cancels it: only `onFinalize` always runs, or the thumb stays on a value that was never sent.
+  // `onDeactivate` runs only for a pan that activated. A tap with no movement fails instead and a
+  // scroll cancels it: only `onFinalize` always runs, or the thumb stays on a value never sent.
   const release = (x: number, commit: boolean) => {
     setDragging(null);
     if (commit) onCommit(fromX(x));
+    else onCancel?.();
   };
-  const gesture = Gesture.Pan()
-    .minDistance(0)
-    .onBegin((e) => runOnJS(move)(e.x))
-    .onUpdate((e) => runOnJS(move)(e.x))
-    .onFinalize((e) => runOnJS(release)(e.x, e.state !== State.CANCELLED));
+  const moveTo = useLatestCallback(move);
+  const finish = useLatestCallback(release);
+  // `canceled` is also true for that tap, so it cannot tell the two apart. Native cancels the
+  // touches just before a gesture ends with a finger still down, and a tap has already lifted.
+  const takenOver = useSharedValue(false);
+  const gesture = usePanGesture({
+    minDistance: 0,
+    onBegin: (e) => {
+      "worklet";
+      takenOver.set(false);
+      scheduleOnRN(moveTo, e.x);
+    },
+    onUpdate: (e) => {
+      "worklet";
+      scheduleOnRN(moveTo, e.x);
+    },
+    onTouchesCancel: () => {
+      "worklet";
+      takenOver.set(true);
+    },
+    onFinalize: (e) => {
+      "worklet";
+      scheduleOnRN(finish, e.x, !takenOver.get());
+    },
+  });
 
   return (
     <GestureDetector gesture={gesture}>
       <View
+        accessible
         accessibilityRole="adjustable"
         accessibilityLabel={label}
         accessibilityValue={{ min, max, now: shown }}
+        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        onAccessibilityAction={(e) => {
+          const up = e.nativeEvent.actionName === "increment";
+          const next = adjustedValue(value, up, { min, max, step });
+          if (next === value) return;
+          haptic.select();
+          onChange?.(next);
+          onCommit(next);
+        }}
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         style={{ height: MIN_TAP, justifyContent: "center" }}
       >

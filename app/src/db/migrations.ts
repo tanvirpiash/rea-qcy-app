@@ -1,6 +1,6 @@
 /**
- * Schema, one entry per version, applied in order and tracked in PRAGMA user_version. Never edit a
- * shipped entry: add a new one.
+ * Schema, one entry per version, applied in order and tracked in PRAGMA user_version. Until the
+ * owner declares a stable build there are no migrations between builds: change the entry directly.
  *
  * There is exactly one watch, so health rows have no device column. Time is epoch seconds. Each
  * sample also stores its local day (`calendar`, yyyyMMdd) and `minute` as written: a day's history
@@ -156,18 +156,7 @@ export const MIGRATIONS: readonly string[] = [
 
   CREATE TABLE weight_records (
     calendar TEXT PRIMARY KEY,
-    weight_kg REAL NOT NULL,
-    bmi REAL
-  );
-
-  CREATE TABLE wire_log (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    at INTEGER NOT NULL,
-    device TEXT NOT NULL,
-    direction TEXT NOT NULL,
-    characteristic TEXT,
-    data TEXT,
-    note TEXT
+    weight_kg REAL NOT NULL
   );
   `,
 ];
@@ -178,9 +167,9 @@ export async function migrate(db: Db, migrations: readonly string[] = MIGRATIONS
   const row = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
   const from = row?.user_version ?? 0;
   for (let version = from; version < migrations.length; version++) {
-    await db.withTransactionAsync(async () => {
-      await db.execAsync(migrations[version]!);
-      await db.execAsync(`PRAGMA user_version = ${version + 1}`);
+    await db.withTransactionAsync(async (tx) => {
+      await tx.execAsync(migrations[version]!);
+      await tx.execAsync(`PRAGMA user_version = ${version + 1}`);
     });
   }
   return migrations.length;

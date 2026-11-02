@@ -34,7 +34,7 @@ export function OptionSheet<T>({
   const { colors } = useTheme();
   return (
     <Sheet visible={visible} onClose={onClose} title={title}>
-      <ScrollView style={{ maxHeight: MAX_LIST_HEIGHT }}>
+      <ScrollView style={{ maxHeight: MAX_LIST_HEIGHT }} nestedScrollEnabled>
         {options.map((option) => (
           <ScalePressable
             key={String(option.value)}

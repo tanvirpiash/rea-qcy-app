@@ -1,5 +1,5 @@
 import { NativeModule, requireNativeModule } from "expo";
-import { AppRegistry, PermissionsAndroid } from "react-native";
+import { AppRegistry, Linking, PermissionsAndroid } from "react-native";
 import type { Permission } from "react-native";
 
 import type {
@@ -41,17 +41,14 @@ declare class QcyNativeModule extends NativeModule<QcyEvents> {
   setBudsLinkUp(up: boolean): void;
   getBudsAdvertLog(): Promise<string[]>;
   setAppNightMode(mode: AppearanceChoice): Promise<void>;
-  setNavigationBarLight(light: boolean): Promise<void>;
   releaseWakeLock(): Promise<void>;
   setPeriodicWake(intervalMs: number | null): Promise<void>;
 
   getAppLock(): StoredAppLock;
   setAppLock(enabled: boolean, lockAfter: string): Promise<void>;
   elapsedRealtime(): number;
-  openSecuritySettings(): Promise<void>;
 
   isNotificationListenerEnabled(): boolean;
-  openNotificationListenerSettings(): Promise<void>;
   openAppDetailsSettings(): Promise<void>;
   rebindNotificationListener(): Promise<void>;
   setNotificationFilter(enabled: boolean, packages: string[], allowOthers: boolean): Promise<void>;
@@ -78,7 +75,6 @@ declare class QcyNativeModule extends NativeModule<QcyEvents> {
   getProfileStates(address: string): Promise<ProfileStates>;
   startClassicDiscovery(): Promise<boolean>;
   cancelClassicDiscovery(): Promise<boolean>;
-  openBluetoothSettings(): Promise<void>;
 
   isIgnoringBatteryOptimizations(): boolean;
   requestIgnoreBatteryOptimizations(): Promise<void>;
@@ -131,8 +127,8 @@ native.addListener("serviceState", ({ running }) => {
 
 /**
  * Sets what runs when the service brings JS up, for example restoring the BLE connection after a
- * reboot. Register it before `expo-router/entry` in the app entry file, since no route is loaded
- * on a boot start. If the task is already running the handler starts immediately.
+ * reboot. Register it in the app entry file, since no route is loaded on a boot start. If the task
+ * is already running the handler starts immediately.
  */
 export function setBackgroundHandler(handler: BackgroundHandler | null) {
   backgroundHandler = handler;
@@ -194,7 +190,6 @@ export type AppearanceChoice = "system" | "light" | "dark";
 export const appearance = {
   /** Android keeps this per app, so the next launch's splash already matches. */
   setNightMode: (choice: AppearanceChoice) => native.setAppNightMode(choice),
-  setNavigationBarLight: (light: boolean) => native.setNavigationBarLight(light),
 };
 
 export const appLock = {
@@ -204,7 +199,7 @@ export const appLock = {
   save: (enabled: boolean, lockAfter: string) => native.setAppLock(enabled, lockAfter),
   /** Milliseconds since boot, through deep sleep. Unaffected by changing the clock. */
   elapsedRealtime: () => native.elapsedRealtime(),
-  openSecuritySettings: () => native.openSecuritySettings(),
+  openSecuritySettings: () => Linking.sendIntent("android.settings.SECURITY_SETTINGS"),
 };
 
 export const notifications = {
@@ -212,8 +207,12 @@ export const notifications = {
   /**
    * If the toggle is greyed out on a sideloaded install, see `RESTRICTED_SETTING_GUIDANCE`.
    */
-  openListenerSettings: () => native.openNotificationListenerSettings(),
-  /** App info screen. Its overflow menu holds "Allow restricted settings". */
+  openListenerSettings: () =>
+    Linking.sendIntent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"),
+  /**
+   * App info screen. Its overflow menu holds "Allow restricted settings". Native, because
+   * `Linking.openSettings` adds NO_HISTORY, which can end the screen while that confirmation runs.
+   */
   openAppDetailsSettings: () => native.openAppDetailsSettings(),
   /** Forces a rebind, as the vendor app does when the master switch turns on. */
   rebindListener: () => native.rebindNotificationListener(),
@@ -269,7 +268,7 @@ export const classicBluetooth = {
   /** Results arrive as `classicDeviceFound`. */
   startDiscovery: () => native.startClassicDiscovery(),
   cancelDiscovery: () => native.cancelClassicDiscovery(),
-  openSettings: () => native.openBluetoothSettings(),
+  openSettings: () => Linking.sendIntent("android.settings.BLUETOOTH_SETTINGS"),
 };
 
 export const battery = {

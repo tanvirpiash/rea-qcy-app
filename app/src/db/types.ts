@@ -5,10 +5,14 @@
 
 export type SqlParam = string | number | null;
 
-export interface Db {
+export interface Statements {
   execAsync(sql: string): Promise<void>;
   runAsync(sql: string, params?: SqlParam[]): Promise<unknown>;
   getAllAsync<T>(sql: string, params?: SqlParam[]): Promise<T[]>;
   getFirstAsync<T>(sql: string, params?: SqlParam[]): Promise<T | null>;
-  withTransactionAsync(work: () => Promise<void>): Promise<void>;
+}
+
+export interface Db extends Statements {
+  /** Everything inside goes through `tx`. The outer handle waits for this very transaction. */
+  withTransactionAsync(work: (tx: Statements) => Promise<void>): Promise<void>;
 }

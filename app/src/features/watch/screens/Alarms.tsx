@@ -17,6 +17,7 @@ import {
   Text,
   TextField,
   toast,
+  useOpenCount,
 } from "../../../components";
 import { getRepos } from "../../../db";
 import { useAlarms } from "../../../db/hooks";
@@ -25,6 +26,7 @@ import { haptic } from "../../../lib/haptics";
 import { type Alarm, S7_CAPABILITIES, WEEK_CYCLE } from "../../../protocols/watch";
 import { useSettingsStore } from "../../../store";
 import { radius, space, useTheme } from "../../../theme";
+import { addAlarm, alarmAccess, type AlarmRead, setAlarmEnabled } from "../alarmAccess";
 import {
   clockText,
   freeSlot,
@@ -32,25 +34,41 @@ import {
   removeAlarm,
   repeatText,
   upsertAlarm,
-  WEEK_DAYS,
+  weekDays,
 } from "../format";
+import { createListQueue } from "../listQueue";
 import { useWatchOnline, withWatch } from "../session";
 import { ConnectionBanner, TimeWheels } from "../ui";
 
 const { alarmSlots: SLOTS, alarmNameLength: NAME_LENGTH } = S7_CAPABILITIES.limits;
+/** The day buttons are 42: this reaches the 48 tap target without touching their neighbours. */
+const DAY_HIT_SLOP = { top: 3, bottom: 3, left: 2, right: 2 };
 
-const replaceLocal = async (alarms: Alarm[]) => (await getRepos()).alarms.replaceAll(alarms);
+/** Outlives the screen, so a write still running when it is reopened keeps its turn. */
+async function readWatchAlarms() {
+  const list = await withWatch("Could not read alarms", (c) => c.getAlarmList());
+  return list && realAlarms(list);
+}
+
+const alarmQueue = createListQueue<Alarm>({
+  load: async () => (await getRepos()).alarms.list(),
+  save: async (alarms) => (await getRepos()).alarms.replaceAll(alarms),
+});
 
 function AlarmSheet({
+  visible,
   draft,
   isNew,
   onChange,
   onSave,
   onDelete,
   onClose,
-  online,
+  editable,
 }: {
-  online: boolean;
+  /** Saving and deleting send the whole list, which needs a good read first. */
+  editable: boolean;
+  visible: boolean;
+  /** Stays set while closed, so the sheet keeps its content through the exit. */
   draft: Alarm | null;
   isNew: boolean;
   onChange(alarm: Alarm): void;
@@ -59,10 +77,12 @@ function AlarmSheet({
   onClose(): void;
 }) {
   const { colors } = useTheme();
+  const weekStart = useSettingsStore((s) => s.weekStart);
+  const opened = useOpenCount(visible);
   return (
-    <Sheet visible={draft !== null} onClose={onClose} title={isNew ? "New alarm" : "Edit alarm"}>
+    <Sheet visible={visible} onClose={onClose} title={isNew ? "New alarm" : "Edit alarm"}>
       {draft && (
-        <View style={{ gap: space.md }}>
+        <View key={opened} style={{ gap: space.md }}>
           <TimeWheels
             minute={draft.hour * 60 + draft.minute}
             onChange={(m) => onChange({ ...draft, hour: Math.floor(m / 60), minute: m % 60 })}
@@ -76,10 +96,10 @@ function AlarmSheet({
           />
           <View style={{ gap: space.sm }}>
             <Text variant="label" tone="muted">
-              Repeat: {repeatText(draft.cycle)}
+              Repeat: {repeatText(draft.cycle, weekStart)}
             </Text>
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              {WEEK_DAYS.map((day) => {
+              {weekDays(weekStart).map((day) => {
                 const on = (draft.cycle & day.bit) !== 0;
                 return (
                   <Pressable
@@ -87,6 +107,7 @@ function AlarmSheet({
                     accessibilityRole="checkbox"
                     accessibilityLabel={day.name}
                     accessibilityState={{ checked: on }}
+                    hitSlop={DAY_HIT_SLOP}
                     onPress={() => {
                       haptic.select();
                       onChange({ ...draft, cycle: draft.cycle ^ day.bit });
@@ -126,13 +147,13 @@ function AlarmSheet({
             </View>
           </View>
           <DeviceNotice kind="watch" note="Your changes stay here until it reconnects." />
-          <Button label="Save" disabled={!online} onPress={onSave} />
+          <Button label="Save" disabled={!editable} onPress={onSave} />
           {!isNew && (
             <Button
               label="Delete alarm"
               variant="danger"
               icon={Trash2}
-              disabled={!online}
+              disabled={!editable}
               onPress={onDelete}
             />
           )}
@@ -146,67 +167,73 @@ export function Alarms() {
   const stored = useAlarms();
   const online = useWatchOnline();
   const is24h = useSettingsStore((s) => s.clock24h);
-  const [reading, setReading] = useState(false);
-  const [readFailed, setReadFailed] = useState(false);
+  const weekStart = useSettingsStore((s) => s.weekStart);
+  const [readState, setReadState] = useState<AlarmRead>("idle");
+  const { editable, reading, failed } = alarmAccess(online, readState);
   const [draft, setDraft] = useState<Alarm | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [isNew, setIsNew] = useState(false);
   const alarms: Alarm[] = stored ?? [];
 
   /** The alarms live on the watch, and can change there. This table only mirrors them. */
   const read = async () => {
-    setReading(true);
-    setReadFailed(false);
-    const list = await withWatch("Could not read alarms", (c) => c.getAlarmList());
-    setReading(false);
-    if (!list) {
-      setReadFailed(true);
-      return;
-    }
-    await replaceLocal(realAlarms(list)).catch(() => setReadFailed(true));
+    setReadState("reading");
+    const done = await alarmQueue.read(readWatchAlarms).catch(() => false);
+    setReadState(done ? "done" : "failed");
   };
   useEffect(() => {
     if (online) void read();
+    else setReadState("idle");
   }, [online]);
 
   /** Optimistic: the list changes at once and goes back if the watch refuses. */
-  const commit = async (next: Alarm[]) => {
-    const previous = alarms;
+  const commit = async (change: (current: Alarm[]) => Alarm[]) => {
     try {
-      await replaceLocal(next);
-      const done = await withWatch("Alarms were not saved", async (c) => {
-        await c.setAlarmList(next);
-        return true;
-      });
+      const done = await alarmQueue.commit(
+        change,
+        async (next) =>
+          (await withWatch("Alarms were not saved", async (c) => {
+            await c.setAlarmList(next);
+            return true;
+          })) === true,
+      );
       if (done) haptic.success();
-      else await replaceLocal(previous);
     } catch {
       toast("Alarms were not saved");
     }
   };
 
+  const edit = (alarm: Alarm, fresh: boolean) => {
+    setIsNew(fresh);
+    setDraft(alarm);
+    setSheetOpen(true);
+  };
+
   const add = () => {
     const index = freeSlot(alarms, SLOTS);
     if (index === null) return;
-    setIsNew(true);
-    setDraft({ index, hour: 7, minute: 0, cycle: WEEK_CYCLE.once, enable: true });
+    edit({ index, hour: 7, minute: 0, cycle: WEEK_CYCLE.once, enable: true }, true);
   };
 
   const save = () => {
-    if (draft)
-      void commit(upsertAlarm(alarms, { ...draft, name: draft.name?.trim() || undefined }));
-    setDraft(null);
+    setSheetOpen(false);
+    if (!draft) return;
+    const alarm = { ...draft, name: draft.name?.trim() || undefined };
+    void commit((current) =>
+      isNew ? addAlarm(current, alarm, SLOTS) : upsertAlarm(current, alarm),
+    );
   };
 
   const remove = async () => {
     if (!draft) return;
     const target = draft;
-    setDraft(null);
+    setSheetOpen(false);
     const yes = await confirm({
       title: "Delete this alarm?",
       confirmLabel: "Delete",
       destructive: true,
     });
-    if (yes) await commit(removeAlarm(alarms, target.index));
+    if (yes) await commit((current) => removeAlarm(current, target.index));
   };
 
   const full = freeSlot(alarms, SLOTS) === null;
@@ -215,39 +242,36 @@ export function Alarms() {
       title="Alarms"
       back
       right={
-        online && !full ? <IconButton icon={Plus} label="Add an alarm" onPress={add} /> : undefined
+        editable && !full ? (
+          <IconButton icon={Plus} label="Add an alarm" onPress={add} />
+        ) : undefined
       }
     >
       <ConnectionBanner offlineNote="Showing the alarms last read from the watch. Alarms live on the watch, so changing them needs it connected." />
-      {readFailed && online && (
+      {failed && (
         <Notice
-          messages={["The watch did not send its alarms."]}
+          messages={[
+            "The watch did not send its alarms. They can't be added or changed until it does, because a change replaces the whole list on the watch.",
+          ]}
           actionLabel="Try again"
           onAction={() => void read()}
         />
       )}
       {stored === undefined && <Skeleton height={80} rounded={radius.card} />}
       {reading && alarms.length === 0 && <Skeleton height={80} rounded={radius.card} />}
-      {stored !== undefined && alarms.length === 0 && !reading && (
+      {stored !== undefined && alarms.length === 0 && !reading && !failed && (
         <EmptyState
           icon={AlarmClock}
           title="No alarms"
           message={`Your watch holds up to ${SLOTS}.`}
-          actionLabel={online ? "Add an alarm" : undefined}
+          actionLabel={editable ? "Add an alarm" : undefined}
           onAction={add}
         />
       )}
       {alarms.map((alarm) => (
         <Card
           key={alarm.index}
-          onPress={
-            online
-              ? () => {
-                  setIsNew(false);
-                  setDraft(alarm);
-                }
-              : undefined
-          }
+          onPress={editable ? () => edit(alarm, false) : undefined}
           style={{ flexDirection: "row", alignItems: "center", gap: space.md }}
         >
           <View style={{ flex: 1 }}>
@@ -255,14 +279,16 @@ export function Alarms() {
               {clockText(alarm.hour, alarm.minute, is24h)}
             </Text>
             <Text variant="label" tone="muted">
-              {[alarm.name, repeatText(alarm.cycle)].filter(Boolean).join(" · ")}
+              {[alarm.name, repeatText(alarm.cycle, weekStart)].filter(Boolean).join(" · ")}
             </Text>
           </View>
           <Switch
             label={`Alarm at ${clockText(alarm.hour, alarm.minute, is24h)}`}
             value={alarm.enable}
-            disabled={!online}
-            onChange={(enable) => void commit(upsertAlarm(alarms, { ...alarm, enable }))}
+            disabled={!editable}
+            onChange={(enable) =>
+              void commit((current) => setAlarmEnabled(current, alarm.index, enable))
+            }
           />
         </Card>
       ))}
@@ -272,13 +298,14 @@ export function Alarms() {
         </Text>
       )}
       <AlarmSheet
-        online={online}
+        editable={editable}
+        visible={sheetOpen}
         draft={draft}
         isNew={isNew}
         onChange={setDraft}
         onSave={save}
         onDelete={() => void remove()}
-        onClose={() => setDraft(null)}
+        onClose={() => setSheetOpen(false)}
       />
     </Screen>
   );

@@ -4,8 +4,8 @@ import { View } from "react-native";
 
 import { Button, Card, Screen, Text } from "@/components";
 import { DeviceGate } from "@/features/devices/DeviceLink";
+import { openBluetoothSettings } from "@/features/devices/linkActions";
 import { haptic } from "@/lib/haptics";
-import { classicBluetooth } from "../../../../modules/qcy-native";
 import type { RingWay } from "@/protocols/buds/constants";
 import { ICON_STROKE, iconSize, space, useTheme } from "@/theme";
 
@@ -30,6 +30,11 @@ const WAYS: { way: RingWay; label: string }[] = [
 
 const quietly = (work: Promise<unknown>) => void work.catch(() => undefined);
 
+const silence = () => {
+  quietly(stopFindTone());
+  quietly(stopFindDevice());
+};
+
 function useFindDevice(
   connected: boolean,
   notice: { type: number; op: number } | null,
@@ -44,10 +49,6 @@ function useFindDevice(
   const mayRing = useRef(false);
   /** Changes when a start is overtaken: by the buds dropping, leaving, or Stop. */
   const attempt = useRef(0);
-  const silence = () => {
-    quietly(stopFindTone());
-    quietly(stopFindDevice());
-  };
 
   useEffect(() => {
     if (until === null) return;
@@ -88,7 +89,6 @@ function useFindDevice(
       attempt.current++;
       if (mayRing.current) silence();
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on leaving, `silence` is stable
     [],
   );
 
@@ -98,27 +98,29 @@ function useFindDevice(
     setFailure(null);
     setStarting(way);
     mayRing.current = true;
-    try {
-      const outcome = await startRing({
-        tone: () => startFindTone(way, addresses),
-        device: () => startFindDevice(way),
-        cancelled: () => !current(),
-        stop: silence,
+    await startRing({
+      tone: () => startFindTone(way, addresses),
+      device: () => startFindDevice(way),
+      cancelled: () => !current(),
+      stop: silence,
+    })
+      .then((outcome) => {
+        if (outcome === "cancelled") return;
+        haptic.success();
+        setNow(Date.now());
+        setUntil(Date.now() + FIND_SECONDS * 1000);
+      })
+      .catch((error: unknown) => {
+        if (!current()) return;
+        const kind = classifyFindFailure(error);
+        // A timeout may still have started the ring, so Stop stays meaningful for it.
+        mayRing.current = kind === "noAnswer";
+        haptic.warning();
+        setFailure(kind);
+      })
+      .finally(() => {
+        if (current()) setStarting(null);
       });
-      if (outcome === "cancelled") return;
-      haptic.success();
-      setNow(Date.now());
-      setUntil(Date.now() + FIND_SECONDS * 1000);
-    } catch (error) {
-      if (!current()) return;
-      const kind = classifyFindFailure(error);
-      // A timeout may still have started the ring, so Stop stays meaningful for it.
-      mayRing.current = kind === "noAnswer";
-      haptic.warning();
-      setFailure(kind);
-    } finally {
-      if (current()) setStarting(null);
-    }
   };
 
   /** Whatever happens to the stop commands, the screen must come back. */
@@ -198,7 +200,7 @@ export function BudsFindScreen() {
             <Button
               label="Open Bluetooth settings"
               variant="secondary"
-              onPress={() => void classicBluetooth.openSettings()}
+              onPress={openBluetoothSettings}
             />
           )}
           {(find.ringing || find.failure === "noAnswer" || find.failure === "offline") && (

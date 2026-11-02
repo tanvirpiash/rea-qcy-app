@@ -1,6 +1,6 @@
 /** Runtime permission checks. Nothing here blocks the app: missing ones degrade one feature. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { AppState, PermissionsAndroid, type Permission } from "react-native";
 
 import {
@@ -36,11 +36,11 @@ export function useBlePermission() {
   const refresh = () => {
     hasBlePermission().then(setGranted, () => setGranted(false));
   };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, refresh only reads setState
+  const onActive = useEffectEvent(refresh);
   useEffect(() => {
-    refresh();
+    onActive();
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") refresh();
+      if (state === "active") onActive();
     });
     return () => subscription.remove();
   }, []);

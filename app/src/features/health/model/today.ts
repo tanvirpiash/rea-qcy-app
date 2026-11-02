@@ -1,14 +1,7 @@
 /** What the Today tiles show. Null means no data, which a tile shows as its empty state. */
 
 import type { DailyTotal, HeartRateSample, SleepSessionRow } from "@/db/repositories/health";
-import {
-  type ActivityTotals,
-  addDays,
-  type Calendar,
-  daysBetween,
-  rollupDay,
-  toCalendar,
-} from "@/health";
+import { type ActivityTotals, addDays, type Calendar, daysBetween, rollupDay } from "@/health";
 
 export interface StepMinute {
   steps: number;
@@ -27,14 +20,13 @@ export interface LiveSummary {
   distance: number;
 }
 
-/** The watch summary lives in memory, so after midnight it is still yesterday's until a sync. */
+/** The watch summary lives in memory, so after midnight or a zone change it may be another day's. */
 export function summaryForToday<T>(
   summary: T | null,
-  lastSyncAt: number | null,
+  summaryDay: Calendar | null,
   today: Calendar,
 ): T | null {
-  if (summary === null || lastSyncAt === null) return null;
-  return toCalendar(new Date(lastSyncAt)) === today ? summary : null;
+  return summaryDay === today ? summary : null;
 }
 
 /**

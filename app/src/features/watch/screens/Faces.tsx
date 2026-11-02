@@ -57,6 +57,9 @@ const COLUMNS = 2;
 
 const USER_FACES = S7_CAPABILITIES.limits.userFaces;
 
+const faceCard = (cards: readonly DialCard[] | undefined, face: WatchFaceInfo) =>
+  cards?.find((c) => String(c.id) === face.id || String(c.sortPage) === face.id);
+
 function JobCard() {
   const { colors } = useTheme();
   const job = useFaceStore((s) => s.job);
@@ -182,7 +185,7 @@ function FaceRow({ face, card }: { face: WatchFaceInfo; card?: DialCard }) {
       {!current && online && isDeletableFace(face) && (
         <ScalePressable
           accessibilityLabel={`Delete ${name}`}
-          hitSlop={10}
+          hitSlop={14}
           onPress={() => void remove()}
         >
           <Trash2 size={iconSize.md} color={colors.danger} strokeWidth={ICON_STROKE} />
@@ -210,12 +213,10 @@ function Installed() {
       />
     );
   }
-  const cardOf = (face: WatchFaceInfo) =>
-    cards?.find((c) => String(c.id) === face.id || String(c.sortPage) === face.id);
   return (
     <Section title={online ? "On your watch" : "On your watch, last known"}>
       {installed.map((face) => (
-        <FaceRow key={face.id} face={face} card={cardOf(face)} />
+        <FaceRow key={face.id} face={face} card={faceCard(cards, face)} />
       ))}
     </Section>
   );
@@ -232,6 +233,7 @@ function Detail({ dial, onClose }: { dial: DialCard | null; onClose(): void }) {
     setReplaceId(undefined);
   }, [dial]);
   const deletable = installed.filter(isDeletableFace);
+  const { data: cards } = useDialsByIds(deletable.map((f) => f.id));
   const full = needsReplacement(installed, USER_FACES);
   const busy = job?.phase === "downloading" || job?.phase === "sending";
 
@@ -273,14 +275,26 @@ function Detail({ dial, onClose }: { dial: DialCard | null; onClose(): void }) {
                 The watch holds {USER_FACES} downloaded faces. Choose one to replace.
               </Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-                {deletable.map((face, n) => (
-                  <Chip
-                    key={face.id}
-                    label={`Face ${n + 1}`}
-                    selected={(replaceId ?? deletable[0]?.id) === face.id}
-                    onPress={() => setReplaceId(face.id)}
-                  />
-                ))}
+                {deletable.map((face, n) => {
+                  const card = faceCard(cards, face);
+                  return (
+                    <Chip
+                      key={face.id}
+                      label={`Face ${card?.name ?? n + 1}`}
+                      leading={
+                        card && (
+                          <Image
+                            source={deviceImage(card.preview)}
+                            style={{ width: 24, height: 24, borderRadius: radius.pill }}
+                            contentFit="cover"
+                          />
+                        )
+                      }
+                      selected={(replaceId ?? deletable[0]?.id) === face.id}
+                      onPress={() => setReplaceId(face.id)}
+                    />
+                  );
+                })}
               </View>
             </View>
           )}
@@ -359,6 +373,17 @@ function Gallery({
       onEndReached={() => {
         if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
       }}
+      ListFooterComponent={
+        list.isFetchingNextPage ? (
+          <Skeleton height={96} rounded={radius.card} />
+        ) : list.isFetchNextPageError ? (
+          <Notice
+            messages={["More faces could not be loaded."]}
+            actionLabel="Try again"
+            onAction={() => void list.fetchNextPage()}
+          />
+        ) : undefined
+      }
       ListHeaderComponent={
         <View style={{ gap: space.md }}>
           {header}

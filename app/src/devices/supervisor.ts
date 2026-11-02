@@ -2,14 +2,18 @@ import { withDeadline } from "../lib/deadline";
 
 /**
  * Keeps one device connected while it is wanted. Attempts are driven by what actually changes
- * reachability (adapter on, app foreground, classic audio up) through `nudge`; a capped backoff is
- * only the fallback for when none of those fire, and it never gives up.
+ * reachability (adapter on, app foreground, a link or advert seen natively) through `nudge`. A
+ * capped backoff is the fallback while the CPU is awake and never gives up. Its timers stop while
+ * the CPU sleeps, so a native alarm calls `retryIfDue`.
  */
 
 export const RECONNECT_DELAYS_MS = [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000];
 
 /** Longer than any healthy connect, including a watch restart. */
 export const ATTEMPT_DEADLINE_MS = 120_000;
+
+/** After a failed start with no screen open to offer a retry. */
+export const BACKGROUND_START_DELAYS_MS = [5_000, 15_000, 60_000, 300_000];
 
 /** A connect that never settled. The session behind it can't be trusted and must be replaced. */
 export class ConnectDeadlineError extends Error {
@@ -34,6 +38,27 @@ export class Backoff {
   }
 }
 
+/** Runs `work` until it succeeds, waiting a capped backoff between failures. */
+export async function retryUntilDone(
+  work: () => Promise<void>,
+  options: {
+    delays?: readonly number[];
+    wait(ms: number): Promise<void>;
+    onFailure(error: unknown): void;
+  },
+): Promise<void> {
+  const backoff = new Backoff(options.delays ?? BACKGROUND_START_DELAYS_MS);
+  for (;;) {
+    try {
+      await work();
+      return;
+    } catch (error) {
+      options.onFailure(error);
+      await options.wait(backoff.next());
+    }
+  }
+}
+
 export interface SupervisorOptions {
   connect(): Promise<void>;
   isUp(): boolean;
@@ -42,6 +67,8 @@ export interface SupervisorOptions {
   onFailure(error: unknown): void;
   /** Epoch ms of the next attempt, null when none is pending. */
   onRetry(at: number | null): void;
+  /** An attempt started or ended. Abandoned attempts report their end when they are abandoned. */
+  onAttempt?(active: boolean): void;
   now(): number;
   delays?: readonly number[];
   deadlineMs?: number;
@@ -52,11 +79,17 @@ export class ConnectionSupervisor {
   private attempting = false;
   /** Lets an abandoned attempt finish without touching the state of the one after it. */
   private generation = 0;
+  private lastAttemptAt = Number.NEGATIVE_INFINITY;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly backoff: Backoff;
 
   constructor(private readonly options: SupervisorOptions) {
     this.backoff = new Backoff(options.delays);
+  }
+
+  /** Wanted, reachable as far as we know, and not connected. */
+  get seeking(): boolean {
+    return this.wanted && !this.options.isUp() && this.options.canTry();
   }
 
   /** Connect and stay connected. */
@@ -79,11 +112,22 @@ export class ConnectionSupervisor {
   }
 
   /**
+   * A native alarm woke the phone, and the backoff timer may be stuck behind the sleep. Unlike
+   * `nudge` this is no sign of reachability, so the backoff stays where it is.
+   */
+  retryIfDue(minGapMs: number): void {
+    if (!this.seeking || this.options.now() - this.lastAttemptAt < minGapMs) return;
+    this.cancel();
+    void this.attempt();
+  }
+
+  /**
    * Bluetooth went away. Anything in flight is abandoned, so no half-finished attempt can block
    * the next one, and its late outcome is ignored. `wanted` is left as it is.
    */
   abort(): void {
     this.generation++;
+    if (this.attempting) this.options.onAttempt?.(false);
     this.attempting = false;
     this.cancel();
   }
@@ -117,20 +161,24 @@ export class ConnectionSupervisor {
   }
 
   private async attempt(): Promise<void> {
-    const { connect, isUp, canTry, onFailure } = this.options;
-    if (!this.wanted || this.attempting || isUp() || !canTry()) return;
+    const { connect, isUp, onFailure, onAttempt } = this.options;
+    if (this.attempting || !this.seeking) return;
     this.attempting = true;
+    this.lastAttemptAt = this.options.now();
+    onAttempt?.(true);
     const run = ++this.generation;
     const deadlineMs = this.options.deadlineMs ?? ATTEMPT_DEADLINE_MS;
     try {
       await withDeadline(connect(), deadlineMs, () => new ConnectDeadlineError());
       if (run !== this.generation) return;
       this.attempting = false;
+      onAttempt?.(false);
       // A drop during the attempt was not scheduled by `down`.
       if (!isUp()) this.schedule();
     } catch (error) {
       if (run !== this.generation) return;
       this.attempting = false;
+      onAttempt?.(false);
       onFailure(error);
       this.schedule();
     }

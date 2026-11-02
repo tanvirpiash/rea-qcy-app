@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import type { GoalFlags } from "@/health";
-import { settingsTableStorage } from "@/store/persist";
+import { resetsWithDatabase, settingsTableStorage } from "@/store/persist";
 
 export interface HealthPrefs {
   /** Goals already celebrated. */
@@ -29,3 +29,5 @@ export const useHealthPrefs = create<
     { name: "health-prefs", storage: settingsTableStorage },
   ),
 );
+
+resetsWithDatabase(useHealthPrefs);

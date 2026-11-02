@@ -6,7 +6,6 @@ import { cityQueryLength, type CityResult, placeSubtitle, useCitySearch } from "
 import {
   Button,
   EmptyState,
-  ErrorScreen,
   ListRow,
   Screen,
   Skeleton,
@@ -19,8 +18,6 @@ import { haptic } from "@/lib/haptics";
 import { useDebounced } from "@/lib/useDebounced";
 import { useSettingsStore } from "@/store";
 import { radius } from "@/theme";
-
-export const ErrorBoundary = ErrorScreen;
 
 const SEARCH_DELAY_MS = 350;
 

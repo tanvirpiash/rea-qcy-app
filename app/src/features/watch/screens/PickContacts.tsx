@@ -2,7 +2,7 @@ import { Contact, ContactField, requestPermissionsAsync } from "expo-contacts/ne
 import { useNavigation, useRouter } from "expo-router";
 import { Check, Contact as ContactIcon, Search } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { FlatList, Pressable, View } from "react-native";
+import { AppState, FlatList, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -12,13 +12,14 @@ import {
   Text,
   TextField,
   toast,
-  ListHeaderBar,
+  ListScreen,
 } from "../../../components";
 import { getRepos } from "../../../db";
 import { useContacts } from "../../../db/hooks";
 import { S7_CAPABILITIES } from "../../../protocols/watch";
 import { GUTTER, ICON_STROKE, iconSize, ROW_HEIGHT, space, useTheme } from "../../../theme";
 import { goBack } from "../../../lib/goBack";
+import { withBusy } from "../../../lib/withBusy";
 import { DeviceNotice } from "../../devices/DeviceLink";
 import { openAppInfo } from "../../me/permissionActions";
 import { cleanPhone } from "../format";
@@ -45,6 +46,13 @@ async function loadDeviceContacts(): Promise<DeviceContact[]> {
       // Two cards with one number: the phone number is the list key and the watch's identity.
       .filter((contact, index, all) => all.findIndex((c) => c.key === contact.key) === index)
   );
+}
+
+function toggled(chosen: Record<string, DeviceContact>, contact: DeviceContact) {
+  if (!chosen[contact.key]) return { ...chosen, [contact.key]: contact };
+  const rest = { ...chosen };
+  delete rest[contact.key];
+  return rest;
 }
 
 /** Several at once: one system picker per contact would be a long way to reach 100. */
@@ -81,6 +89,14 @@ export function PickContacts() {
   useEffect(() => {
     void load();
   }, []);
+  useEffect(() => {
+    // Android will not prompt, so the only way forward is app info, and back from there is here.
+    if (state !== "denied" || !blocked) return;
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") void load();
+    });
+    return () => subscription.remove();
+  }, [state, blocked]);
 
   const have = new Set(existing?.map((c) => c.phone));
   const room = LIMIT - have.size;
@@ -91,37 +107,28 @@ export function PickContacts() {
   );
 
   const toggle = (contact: DeviceContact) => {
-    setChosen((current) => {
-      if (current[contact.key]) {
-        const { [contact.key]: _, ...rest } = current;
-        return rest;
-      }
-      if (count >= room) {
-        toast(`The watch holds ${LIMIT} contacts`);
-        return current;
-      }
-      return { ...current, [contact.key]: contact };
-    });
+    if (!chosen[contact.key] && count >= room) {
+      toast(`The watch holds ${LIMIT} contacts`);
+      return;
+    }
+    setChosen((current) => toggled(current, contact));
   };
 
-  const save = async () => {
-    setSaving(true);
-    try {
-      const repos = await getRepos();
-      for (const c of Object.values(chosen)) await repos.contacts.add("favorite", c.name, c.phone);
-      const sent = await syncContactList("favorite");
-      if (!sent) toast("Saved on this phone. Use Sync to watch once it reconnects.");
-      if (navigation.isFocused()) goBack(router);
-    } catch {
-      toast("Could not save these contacts");
-    } finally {
-      setSaving(false);
-    }
-  };
+  const save = () =>
+    withBusy(setSaving, async () => {
+      try {
+        const repos = await getRepos();
+        await repos.contacts.addMany("favorite", Object.values(chosen));
+        const sent = await syncContactList("favorite");
+        if (!sent) toast("Saved on this phone. Use Sync to watch once it reconnects.");
+        if (navigation.isFocused()) goBack(router);
+      } catch {
+        toast("Could not save these contacts");
+      }
+    });
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ListHeaderBar title={count > 0 ? `${count} selected` : "Choose contacts"} />
+    <ListScreen title={count > 0 ? `${count} selected` : "Choose contacts"}>
       {state === "ready" && (
         <View style={{ paddingHorizontal: GUTTER, paddingBottom: space.sm }}>
           <TextField
@@ -157,6 +164,7 @@ export function PickContacts() {
           data={shown}
           keyExtractor={(c) => c.key}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={{
             paddingHorizontal: GUTTER,
             paddingBottom: count > 0 ? space.lg : insets.bottom + space.xxl,
@@ -208,6 +216,6 @@ export function PickContacts() {
           />
         </View>
       )}
-    </View>
+    </ListScreen>
   );
 }

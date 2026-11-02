@@ -22,11 +22,14 @@ object QcyEvents {
   const val FIND_PHONE_STOPPED = "findPhoneStopped"
   const val PERIODIC_TICK = "periodicTick"
   const val NOTIFICATION_ACTION = "notificationAction"
+  const val TIME_CHANGED = "timeChanged"
+  const val BUDS_NEARBY = "budsNearby"
+  const val BLUETOOTH_LINK_UP = "bluetoothLinkUp"
 
   val ALL = arrayOf(
     SERVICE_STATE, NOTIFICATION, CALL_STATE, SMS, MEDIA, VOLUME, ADAPTER_STATE, BOND_STATE,
     PROFILE_STATE, CLASSIC_FOUND, DISCOVERY_STATE, FIND_PHONE_STOPPED, PERIODIC_TICK,
-    NOTIFICATION_ACTION
+    NOTIFICATION_ACTION, TIME_CHANGED, BUDS_NEARBY, BLUETOOTH_LINK_UP
   )
 
   fun interface Sink {
@@ -110,7 +113,7 @@ object QcyEvents {
     deliver(target, name, body)
   }
 
-  /** For taps: acted on now or not at all, so this is never held for a later listener. */
+  /** For taps and nudges: acted on now or not at all, so this is never held for a later listener. */
   fun emitIfObserved(name: String, body: Map<String, Any?>) {
     val target = synchronized(this) { if (name in observed) sink else null }
     deliver(target, name, body)

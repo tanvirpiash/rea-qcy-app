@@ -33,9 +33,9 @@ export async function renderPhotoFace(
 }
 
 /** The picker's copy lives in the cache, so a photo worth keeping moves to documents. */
-export function keepPhoto(uri: string): string {
+export async function keepPhoto(uri: string): Promise<string> {
   const target = new File(Paths.document, `face_${Date.now()}.jpg`);
-  new File(uri).copy(target);
+  await new File(uri).copy(target);
   return target.uri;
 }
 

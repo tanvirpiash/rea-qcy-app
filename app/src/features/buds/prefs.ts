@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { settingsTableStorage } from "@/store/persist";
+import { resetsWithDatabase, settingsTableStorage } from "@/store/persist";
 
 import type { SavedEqPreset } from "./eqMath";
 
@@ -29,3 +29,5 @@ export const useBudsPrefs = create<BudsPrefs>()(
     { name: "buds-prefs", storage: settingsTableStorage },
   ),
 );
+
+resetsWithDatabase(useBudsPrefs);

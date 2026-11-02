@@ -1,6 +1,6 @@
 /** What each row of the health check does. Native calls live here, the model stays pure. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { AppState } from "react-native";
 
 import {
@@ -48,11 +48,11 @@ export function usePermissionHealth() {
       },
       () => setFailed(true),
     );
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, refresh only touches setState
+  const onActive = useEffectEvent(refresh);
   useEffect(() => {
-    void refresh();
+    void onActive();
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void refresh();
+      if (state === "active") void onActive();
     });
     return () => subscription.remove();
   }, []);

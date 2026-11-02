@@ -16,12 +16,14 @@ import {
   SwitchRow,
   Text,
   toast,
+  toastOnFailure,
   Section,
   SectionTitle,
 } from "../../../components";
 import { DeviceGate } from "../../devices/DeviceLink";
 import { goBack } from "../../../lib/goBack";
 import { haptic } from "../../../lib/haptics";
+import { useNow } from "../../../lib/useNow";
 import { useSettingsStore } from "../../../store";
 import { ICON_STROKE, iconSize, radius, space, useTheme } from "../../../theme";
 import { refreshFaces, runFaceJob, useFaceStore } from "../faces";
@@ -33,6 +35,8 @@ import { ConnectionBanner } from "../ui";
 const PREVIEW = 240;
 /** How much darker "Dim" makes the photo. */
 const DIM = 0.4;
+/** The preview shows the time, which must move with the clock and not with this screen's data. */
+const CLOCK_TICK_MS = 30_000;
 
 export function PhotoFace() {
   const router = useRouter();
@@ -41,6 +45,7 @@ export function PhotoFace() {
   const online = useWatchOnline();
   const loadFailed = useFaceStore((s) => s.loadFailed);
   const is24h = useSettingsStore((s) => s.clock24h);
+  const clock = useNow(CLOCK_TICK_MS);
   const params = useFaceStore((s) => s.params);
   const job = useFaceStore((s) => s.job);
   const saved = useCustomDials();
@@ -60,6 +65,8 @@ export function PhotoFace() {
     if (!result.canceled && result.assets[0]) setUri(result.assets[0].uri);
   };
 
+  const choose = () => toastOnFailure(pick(), "Could not open your photos");
+
   const send = async () => {
     if (!uri || !params) return;
     const source = uri;
@@ -75,10 +82,9 @@ export function PhotoFace() {
       return;
     }
     haptic.success();
+    const known = saved?.some((d) => d.imageUri === source);
     try {
-      if (!saved?.some((d) => d.imageUri === source)) {
-        await (await getRepos()).customDials.add(keepPhoto(source));
-      }
+      if (!known) await (await getRepos()).customDials.add(await keepPhoto(source));
     } catch {
       toast("The face is on your watch, but the photo was not saved here");
     }
@@ -94,14 +100,23 @@ export function PhotoFace() {
       destructive: true,
     });
     if (!yes) return;
-    await (await getRepos()).customDials.remove(id);
+    try {
+      await (await getRepos()).customDials.remove(id);
+    } catch {
+      toast("Could not remove that photo");
+      return;
+    }
     forgetPhoto(imageUri);
     if (uri === imageUri) setUri(null);
   };
 
   const busy = job?.phase === "downloading" || job?.phase === "sending";
+  const sendingLabel =
+    job?.phase === "sending"
+      ? `Sending to watch ${Math.round(job.progress * 100)}%`
+      : "Preparing your photo";
   const round = params ? isRoundScreen(params) : true;
-  const now = new Date();
+  const now = new Date(clock);
   return (
     <Screen title="Your photo" back>
       <ConnectionBanner offlineNote="You can get a photo ready now. Sending needs the watch." />
@@ -109,7 +124,7 @@ export function PhotoFace() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={uri ? "Choose another photo" : "Choose a photo"}
-          onPress={() => void pick()}
+          onPress={choose}
           style={{
             width: PREVIEW,
             height: PREVIEW,
@@ -172,12 +187,12 @@ export function PhotoFace() {
       <Button
         label={uri ? "Change photo" : "Choose a photo"}
         variant={uri ? "secondary" : "primary"}
-        onPress={() => void pick()}
+        onPress={choose}
       />
       {uri && (
         <DeviceGate kind="watch" icon={Watch} note="Sending needs the watch." compact>
           <Button
-            label={job?.key === "photo" && busy ? "Sending to watch" : "Send to watch"}
+            label={job?.key === "photo" && busy ? sendingLabel : "Send to watch"}
             busy={job?.key === "photo" && busy}
             disabled={!params || busy}
             onPress={() => void send()}
@@ -210,7 +225,7 @@ export function PhotoFace() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Remove this photo"
-                    hitSlop={12}
+                    hitSlop={14}
                     onPress={() => void removeSaved(dial.id, dial.imageUri)}
                   >
                     <Trash2 size={iconSize.md} color={colors.textMuted} strokeWidth={ICON_STROKE} />

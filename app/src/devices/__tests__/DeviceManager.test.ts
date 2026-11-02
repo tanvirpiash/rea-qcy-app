@@ -13,11 +13,17 @@ import { DEFAULT_PROFILE } from "../../store/profileModel";
 import { type AppSettings, DEFAULT_SETTINGS } from "../../store/settingsModel";
 import { initialWatchState, useWatchStore } from "../../store/watch";
 import { WatchTimeoutError } from "../../protocols/watch";
-import { AlreadyBoundError, DeviceManager, PERIODIC_SYNC_MS } from "../DeviceManager";
-import { Backoff, ConnectDeadlineError, ConnectionSupervisor } from "../supervisor";
+import {
+  AlreadyBoundError,
+  DeviceManager,
+  PERIODIC_SYNC_MS,
+  RECONNECT_WAKE_MS,
+} from "../DeviceManager";
+import { Backoff, ConnectDeadlineError, ConnectionSupervisor, retryUntilDone } from "../supervisor";
 import type { NativeBridge } from "../nativeBridge";
 import type { DeviceStatus } from "../../../modules/qcy-native/types";
 
+const TIME_DEBOUNCE = 5;
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class FakeWatch {
@@ -57,6 +63,11 @@ class FakeWatch {
   async dispose() {
     this.disposed = true;
     this.setState("disconnected");
+  }
+  failTime = false;
+  async syncTime() {
+    if (this.failTime) throw new Error("no answer");
+    this.record("time");
   }
   alive = 0;
   async checkAlive() {
@@ -112,6 +123,7 @@ class FakeWatch {
     this.record("goal", g);
   }
   async getMotionSummaryData() {
+    this.record("summary");
     return {
       steps: 100,
       calories: 5,
@@ -204,6 +216,7 @@ function fakeNative() {
     stored: null as DeviceStatus | null,
   };
   const periodicWake: (number | null)[] = [];
+  const wakeLock: (number | "release")[] = [];
   const volume = { volume: 5, max: 15 };
   const readyConfig: unknown[] = [];
   const linkUp: boolean[] = [];
@@ -230,11 +243,11 @@ function fakeNative() {
       getStatus: () => service.stored,
       setBoundDevice: async () => {},
       setAutoStartEnabled: async () => {},
-      holdWakeLock: async () => {},
+      holdWakeLock: async (ms) => void wakeLock.push(ms),
       setPeriodicWake: async (interval: number | null) => {
         periodicWake.push(interval);
       },
-      releaseWakeLock: async () => {},
+      releaseWakeLock: async () => void wakeLock.push("release"),
     },
     notifications: { setFilter: async (filter) => void log.push(["filter", filter]) },
     calls: {
@@ -284,7 +297,7 @@ function fakeNative() {
     },
   };
   const fire = (event: string, payload: unknown) => listeners.get(event)?.(payload as never);
-  return { native, fire, log, service, listeners, periodicWake, readyConfig, linkUp };
+  return { native, fire, log, service, listeners, periodicWake, wakeLock, readyConfig, linkUp };
 }
 
 const scan = (
@@ -333,6 +346,10 @@ interface Harness {
   scanResult: ((r: ScanResult) => void) | null;
   weather: { value: unknown; calls: boolean[] };
   anc: number[];
+  /** Calls to `flushCycle`, and how many of them fail. */
+  cycle: { flushes: number; failures: number };
+  /** What `calendarOf` answers: the day under the phone's current zone. */
+  day: string;
 }
 
 async function harness(overrides: Partial<AppSettings> = {}): Promise<Harness> {
@@ -353,6 +370,8 @@ async function harness(overrides: Partial<AppSettings> = {}): Promise<Harness> {
     scanResult: null,
     weather,
     anc,
+    cycle: { flushes: 0, failures: 0 },
+    day: "20260101",
   };
   const central: BleCentral = {
     isPoweredOn: async () => true,
@@ -376,10 +395,18 @@ async function harness(overrides: Partial<AppSettings> = {}): Promise<Harness> {
     },
     budsPanel: async () => loadBundledPanel(),
     setAnc: (composite) => void anc.push(composite),
-    calendarOf: () => "20260101",
+    flushCycle: async () => {
+      h.cycle.flushes++;
+      if (h.cycle.failures > 0) {
+        h.cycle.failures--;
+        throw new Error("watch went away");
+      }
+    },
+    calendarOf: () => h.day,
     statusMinGapMs: 0,
     backoffDelays: [5, 10],
     adapterSettleMs: 0,
+    timeChangeDebounceMs: TIME_DEBOUNCE,
     createWatch: () => watch as unknown as WatchClient,
     createBuds: () => buds as unknown as BudsClient,
   });
@@ -439,6 +466,27 @@ describe("bind and connect", () => {
     expect(await h.repos.health.heartRates("19700101", "19700101")).toHaveLength(1);
     expect(h.settings.watchUserId).toMatch(/^\d+$/);
     expect(h.watch.sent).toContainEqual(["findPhoneSwitch", true]);
+  });
+
+  test("a held back cycle change goes out on every session, with no screen open", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    expect(h.cycle.flushes).toBe(1);
+    h.watch.setState("disconnected");
+    await tick(30);
+    expect(useDeviceStore.getState().watch.phase).toBe("connected");
+    expect(h.cycle.flushes).toBe(2);
+  });
+
+  test("a failed cycle push does not cost the weather", async () => {
+    const h = await harness();
+    h.cycle.failures = 1;
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    expect(h.weather.calls).toEqual([false]);
   });
 
   test("reconcile sends only what changed, and retries what failed", async () => {
@@ -814,6 +862,45 @@ describe("phone bridge", () => {
     expect(h.watch.sent).toEqual([]);
   });
 
+  test("a forwarded message holds the CPU until it is sent", async () => {
+    const h = await connected();
+    let finish = () => {};
+    h.watch.sendMessage = () => new Promise<void>((resolve) => (finish = resolve));
+    await tick(5);
+    h.native.wakeLock.length = 0;
+    h.native.fire("smsReceived", { number: "1", contactName: null, body: "x", time: 0 });
+    expect(h.native.wakeLock).toHaveLength(1);
+    expect(h.native.wakeLock[0]).not.toBe("release");
+    finish();
+    await tick(1);
+    expect(h.native.wakeLock.at(-1)).toBe("release");
+  });
+
+  test("with no watch to send to, nothing holds the CPU", async () => {
+    const h = await connected();
+    await h.manager.disconnect("watch");
+    await tick(1);
+    h.native.wakeLock.length = 0;
+    h.native.fire("smsReceived", { number: "1", contactName: null, body: "x", time: 0 });
+    expect(h.native.wakeLock).toEqual([]);
+  });
+
+  test("a call delay holds the CPU, and an early end gives it back", async () => {
+    const h = await connected({ callDelayEnabled: true, callDelaySeconds: 60 });
+    await tick(5);
+    h.native.wakeLock.length = 0;
+    h.native.fire("callState", {
+      state: "ringing",
+      number: "1",
+      contactName: null,
+      wasRinging: false,
+    });
+    expect(h.native.wakeLock).toHaveLength(1);
+    h.native.fire("callState", { state: "idle", number: "1", contactName: null, wasRinging: true });
+    await tick(1);
+    expect(h.native.wakeLock.at(-1)).toBe("release");
+  });
+
   test("a delayed call is cancelled by an early end", async () => {
     const h = await connected({ callDelayEnabled: true, callDelaySeconds: 0.002 });
     h.native.fire("callState", {
@@ -896,11 +983,133 @@ describe("periodic sync", () => {
     return h;
   };
 
-  test("the alarm runs exactly while the watch is connected", async () => {
+  const drop = (h: Harness) => {
+    h.watch.failConnect = true;
+    h.watch.setState("disconnected");
+  };
+  /** As if the last attempt was long ago, which the sleeping CPU makes the normal case. */
+  const longAgo = (h: Harness, kind: "watch" | "buds") => {
+    const { supervisors } = h.manager as unknown as {
+      supervisors: Record<string, { lastAttemptAt: number }>;
+    };
+    supervisors[kind]!.lastAttemptAt = Number.NEGATIVE_INFINITY;
+  };
+
+  test("the alarm stays on while the watch is wanted, faster when it is down", async () => {
     const h = await connected();
+    expect(h.native.periodicWake.at(-1)).toBe(PERIODIC_SYNC_MS);
+    drop(h);
+    expect(h.native.periodicWake.at(-1)).toBe(RECONNECT_WAKE_MS.watch);
+    await h.manager.disconnect("watch");
+    expect(h.native.periodicWake.at(-1)).toBe(null);
+  });
+
+  test("repeated failures do not re-arm the alarm and push it back", async () => {
+    const h = await connected();
+    drop(h);
+    const armed = h.native.periodicWake.length;
+    await tick(30);
+    expect(h.watch.connects).toBeGreaterThan(2);
+    expect(h.native.periodicWake).toHaveLength(armed);
+    await h.manager.disconnect("watch");
+  });
+
+  test("buds that are down get the slow alarm, and an up watch's sync interval wins", async () => {
+    const h = await connected();
+    expect(RECONNECT_WAKE_MS.buds).toBeGreaterThan(PERIODIC_SYNC_MS);
+    await h.manager.bindBuds(foundBuds);
+    await tick(5);
+    h.buds.phase = "connecting";
+    h.buds.connect = async () => {
+      throw new Error("in the case");
+    };
+    h.buds.emit("phase", "disconnected");
+    expect(h.native.periodicWake.at(-1)).toBe(PERIODIC_SYNC_MS);
+    await h.manager.disconnect("watch");
+    expect(h.native.periodicWake.at(-1)).toBe(RECONNECT_WAKE_MS.buds);
+    await h.manager.disconnect("buds");
+    expect(h.native.periodicWake.at(-1)).toBe(null);
+  });
+
+  test("with Bluetooth off nothing can connect, so the alarm stops", async () => {
+    const h = await connected();
+    h.native.fire("bluetoothAdapterState", { state: "off" });
+    await tick(1);
+    expect(h.native.periodicWake.at(-1)).toBe(null);
+  });
+
+  test("a tick retries a device that is down, and keeps the CPU up for the attempt", async () => {
+    const h = await connected();
+    drop(h);
+    await h.manager.disconnect("watch");
+    h.manager.reconnect("watch");
+    await tick(1);
+    const before = h.watch.connects;
+    longAgo(h, "watch");
+    h.watch.failConnect = false;
+    h.native.wakeLock.length = 0;
+    h.native.fire("periodicTick", undefined);
+    expect(h.watch.connects).toBe(before + 1);
+    expect(typeof h.native.wakeLock[0]).toBe("number");
+    await tick(5);
+    expect(h.native.wakeLock.at(-1)).toBe("release");
+  });
+
+  test("a tick right after an attempt does not start another", async () => {
+    const h = await connected();
+    drop(h);
+    await tick(8);
+    const before = h.watch.connects;
+    h.native.fire("periodicTick", undefined);
+    expect(h.watch.connects).toBe(before);
+    await h.manager.disconnect("watch");
+  });
+
+  test("a drop holds the CPU for the first retry", async () => {
+    const h = await connected();
+    h.native.wakeLock.length = 0;
+    h.watch.setState("disconnected");
+    expect(typeof h.native.wakeLock[0]).toBe("number");
+  });
+
+  test("a user disconnect holds nothing", async () => {
+    const h = await connected();
+    h.native.wakeLock.length = 0;
+    await h.manager.disconnect("watch");
+    expect(h.native.wakeLock.filter((entry) => entry !== "release")).toEqual([]);
+  });
+
+  test("a tick with nothing to do hands the wake lock straight back", async () => {
+    const h = await connected();
+    h.native.wakeLock.length = 0;
+    h.native.fire("periodicTick", undefined);
+    expect(h.native.wakeLock).toEqual(["release"]);
+  });
+
+  test("a tick during a sync leaves the sync's wake lock alone", async () => {
+    const h = await connected();
+    let finish = () => {};
+    h.watch.syncSleep = () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ rows: [], sessions: [], nextCursor: 901 });
+      });
+    const sync = h.manager.syncNow();
+    await tick(1);
+    h.native.wakeLock.length = 0;
+    h.native.fire("periodicTick", undefined);
+    expect(h.native.wakeLock).toHaveLength(1);
+    expect(h.native.wakeLock[0]).not.toBe("release");
+    finish();
+    await sync;
+    expect(h.native.wakeLock.at(-1)).toBe("release");
+  });
+
+  test("a service that restarts gets its alarm back", async () => {
+    const h = await connected();
+    h.native.periodicWake.length = 0;
+    h.native.fire("serviceState", { running: false, error: null });
+    h.native.fire("serviceState", { running: true, error: null });
     expect(h.native.periodicWake).toEqual([PERIODIC_SYNC_MS]);
-    h.watch.emit("connectionState", "disconnected");
-    expect(h.native.periodicWake).toEqual([PERIODIC_SYNC_MS, null]);
   });
 
   test("a tick syncs only when no sync ran within the interval", async () => {
@@ -916,6 +1125,192 @@ describe("periodic sync", () => {
     (h.manager as unknown as { lastSync: number }).lastSync = Date.now() - PERIODIC_SYNC_MS;
     h.native.fire("periodicTick", undefined);
     expect(syncs).toBe(1);
+  });
+});
+
+describe("native signs that a device is back", () => {
+  const down = async () => {
+    const h = await harness({ watchClassicMac: "WC:WC" });
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await h.manager.bindBuds(foundBuds);
+    await tick(5);
+    h.watch.failConnect = true;
+    h.watch.setState("disconnected");
+    await tick(1);
+    h.buds.phase = "disconnected";
+    h.buds.emit("phase", "disconnected");
+    await tick(1);
+    let budsConnects = 0;
+    h.buds.connect = async () => {
+      budsConnects++;
+      throw new Error("not yet");
+    };
+    return { h, budsConnects: () => budsConnects };
+  };
+  const stop = async (h: Harness) => {
+    await h.manager.disconnect("watch");
+    await h.manager.disconnect("buds");
+  };
+
+  test("buds adverts nudge the buds", async () => {
+    const { h, budsConnects } = await down();
+    h.native.fire("budsNearby", undefined);
+    expect(budsConnects()).toBe(1);
+    await stop(h);
+  });
+
+  test("a link on either address of a device nudges that device only", async () => {
+    const { h, budsConnects } = await down();
+    const before = h.watch.connects;
+    h.native.fire("bluetoothLinkUp", { address: "WC:WC" });
+    expect(h.watch.connects).toBe(before + 1);
+    expect(budsConnects()).toBe(0);
+    h.native.fire("bluetoothLinkUp", { address: "CC:CC" });
+    expect(budsConnects()).toBe(1);
+    expect(h.watch.connects).toBe(before + 1);
+    await stop(h);
+  });
+
+  test("some other device's link is ignored", async () => {
+    const { h, budsConnects } = await down();
+    const before = h.watch.connects;
+    h.native.fire("bluetoothLinkUp", { address: "00:00" });
+    expect(h.watch.connects).toBe(before);
+    expect(budsConnects()).toBe(0);
+    await stop(h);
+  });
+});
+
+describe("the phone's clock or zone changes", () => {
+  const started = async () => {
+    const h = await harness();
+    await h.manager.start();
+    return h;
+  };
+  const bound = async () => {
+    const h = await started();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    h.watch.sent = [];
+    return h;
+  };
+  const settled = () => tick(TIME_DEBOUNCE + 20);
+
+  test("a burst sends the time once, and only after it settles", async () => {
+    const h = await bound();
+    h.native.fire("timeChanged", undefined);
+    h.native.fire("timeChanged", undefined);
+    expect(h.watch.sent).toEqual([]);
+    await tick(1);
+    h.native.fire("timeChanged", undefined);
+    await settled();
+    expect(h.watch.sent.filter((sent) => sent === "time")).toHaveLength(1);
+  });
+
+  test("the time reaches the watch before the totals are read", async () => {
+    const h = await bound();
+    h.native.fire("timeChanged", undefined);
+    await settled();
+    const sent = h.watch.sent;
+    expect(sent.indexOf("time")).toBeGreaterThanOrEqual(0);
+    expect(sent.indexOf("summary")).toBeGreaterThan(sent.indexOf("time"));
+  });
+
+  test("a sync already running does not stand in for the one after the time", async () => {
+    const h = await bound();
+    let finish = () => {};
+    const blocked = new Promise<void>((resolve) => (finish = resolve));
+    const read = h.watch.getMotionSummaryData.bind(h.watch);
+    h.watch.getMotionSummaryData = async () => {
+      h.watch.getMotionSummaryData = read;
+      await blocked;
+      return read();
+    };
+    const running = h.manager.syncNow();
+    h.native.fire("timeChanged", undefined);
+    await settled();
+    expect(h.watch.sent).toEqual(["time"]);
+    finish();
+    await running;
+    await settled();
+    expect(h.watch.sent.filter((sent) => sent === "summary")).toHaveLength(2);
+    expect(h.watch.sent.indexOf("summary", 2)).toBeGreaterThan(0);
+  });
+
+  test("a clock set backwards does not hold the next sync back", async () => {
+    const h = await bound();
+    const manager = h.manager as unknown as { lastSync: number; lastWeatherPush: number };
+    manager.lastSync = Date.now() + 86_400_000;
+    manager.lastWeatherPush = Date.now() + 86_400_000;
+    h.watch.failTime = true;
+    h.native.fire("timeChanged", undefined);
+    await settled();
+    h.watch.failTime = false;
+    h.manager.onForeground();
+    await tick(5);
+    expect(h.watch.sent).toContain("summary");
+    expect(manager.lastWeatherPush).toBe(Number.NEGATIVE_INFINITY);
+  });
+
+  test("without a ready watch nothing is sent, and the session sets the time itself", async () => {
+    const h = await bound();
+    h.watch.state = "disconnected";
+    h.native.fire("timeChanged", undefined);
+    await settled();
+    expect(h.watch.sent).toEqual([]);
+  });
+
+  test("with no watch bound the event is harmless", async () => {
+    const h = await started();
+    h.native.fire("timeChanged", undefined);
+    await settled();
+    expect(useDeviceStore.getState().clockChanges).toBe(1);
+  });
+
+  test("a failed time sync stays quiet, and the next change tries again", async () => {
+    const h = await bound();
+    h.watch.failTime = true;
+    h.native.fire("timeChanged", undefined);
+    await settled();
+    expect(h.watch.sent).toEqual([]);
+    h.watch.failTime = false;
+    h.native.fire("timeChanged", undefined);
+    await settled();
+    expect(h.watch.sent).toContain("time");
+  });
+
+  test("screens hear of it at once, whatever the watch is doing", async () => {
+    const h = await bound();
+    h.native.fire("timeChanged", undefined);
+    expect(useDeviceStore.getState().clockChanges).toBe(1);
+    expect(h.watch.sent).toEqual([]);
+  });
+
+  test("the summary keeps the day it was read on", async () => {
+    const h = await bound();
+    await h.manager.syncNow();
+    expect(useWatchStore.getState().summaryDay).toBe("20260101");
+    // The zone moved past midnight: the same timestamp now reads as the next day.
+    h.day = "20260102";
+    expect(useWatchStore.getState().summaryDay).toBe("20260101");
+    h.native.fire("timeChanged", undefined);
+    await settled();
+    expect(useWatchStore.getState().summaryDay).toBe("20260102");
+  });
+
+  test("the notification drops steps from before the zone moved the day", async () => {
+    const h = await bound();
+    await h.manager.syncNow();
+    h.watch.failTime = true;
+    h.day = "20260102";
+    h.native.log.length = 0;
+    h.native.fire("timeChanged", undefined);
+    await settled();
+    const last = h.native.log.filter((e) => Array.isArray(e) && e[0] === "status").at(-1) as
+      | [string, DeviceStatus]
+      | undefined;
+    expect(last?.[1].watch?.steps).toBeUndefined();
   });
 });
 
@@ -980,6 +1375,102 @@ test("a drop during a connect attempt is retried", async () => {
   await tick(10);
   expect(attempts).toBe(2);
   supervisor.disable();
+});
+
+describe("retryIfDue", () => {
+  const counting = () => {
+    const state = { attempts: 0, now: 1_000, active: [] as boolean[] };
+    const supervisor = new ConnectionSupervisor({
+      connect: async () => {
+        state.attempts++;
+        throw new Error("away");
+      },
+      isUp: () => false,
+      canTry: () => true,
+      onFailure: () => {},
+      onRetry: () => {},
+      onAttempt: (active) => state.active.push(active),
+      now: () => state.now,
+      delays: [100_000, 200_000],
+    });
+    return { state, supervisor };
+  };
+
+  test("waits out the gap, and reports the attempt's start and end", async () => {
+    const { state, supervisor } = counting();
+    supervisor.enable();
+    await tick(1);
+    expect(state.attempts).toBe(1);
+    supervisor.retryIfDue(500);
+    expect(state.attempts).toBe(1);
+    state.now += 500;
+    supervisor.retryIfDue(500);
+    expect(state.attempts).toBe(2);
+    await tick(1);
+    expect(state.active).toEqual([true, false, true, false]);
+    supervisor.disable();
+  });
+
+  test("keeps the backoff, unlike a nudge", async () => {
+    const { state, supervisor } = counting();
+    const retries: (number | null)[] = [];
+    const options = (supervisor as unknown as { options: { onRetry(at: number | null): void } })
+      .options;
+    options.onRetry = (at) => void retries.push(at);
+    supervisor.enable();
+    await tick(1);
+    state.now += 500;
+    supervisor.retryIfDue(500);
+    await tick(1);
+    expect(retries.at(-1)).toBe(state.now + 200_000);
+    supervisor.disable();
+  });
+
+  test("does nothing for a device nobody wants", () => {
+    const { state, supervisor } = counting();
+    supervisor.retryIfDue(0);
+    expect(state.attempts).toBe(0);
+  });
+
+  test("an abandoned attempt reports its end once", async () => {
+    const active: boolean[] = [];
+    let fail: (error: Error) => void = () => {};
+    const supervisor = new ConnectionSupervisor({
+      connect: () => new Promise<void>((_, reject) => (fail = reject)),
+      isUp: () => false,
+      canTry: () => true,
+      onFailure: () => {},
+      onRetry: () => {},
+      onAttempt: (value) => active.push(value),
+      now: () => 0,
+      delays: [100_000],
+    });
+    supervisor.enable();
+    supervisor.disable();
+    fail(new Error("late"));
+    await tick(1);
+    expect(active).toEqual([true, false]);
+  });
+});
+
+test("a background start is retried on a capped backoff until it succeeds", async () => {
+  const waits: number[] = [];
+  const failures: unknown[] = [];
+  let runs = 0;
+  await retryUntilDone(
+    async () => {
+      runs++;
+      if (runs < 4) throw new Error("database busy");
+    },
+    {
+      delays: [1, 2],
+      wait: async (ms) => void waits.push(ms),
+      onFailure: (error) => failures.push(error),
+    },
+  );
+  expect(runs).toBe(4);
+  expect(waits).toEqual([1, 2, 2]);
+  expect(failures).toHaveLength(3);
 });
 
 describe("a connect that hangs", () => {

@@ -43,7 +43,7 @@ export function Tile({
   const { colors } = useTheme();
   return (
     <ScalePressable
-      accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
+      accessibilityLabel={[title, subtitle, badge && "update available"].filter(Boolean).join(", ")}
       accessibilityRole={role ?? "button"}
       accessibilityState={{ disabled, checked }}
       disabled={disabled}
@@ -64,7 +64,6 @@ export function Tile({
         <Icon size={iconSize.lg} color={color ?? colors.accent} strokeWidth={ICON_STROKE} />
         {badge && (
           <View
-            accessibilityLabel="Update available"
             style={{
               width: 10,
               height: 10,

@@ -16,6 +16,7 @@ import {
   Skeleton,
   SwitchRow,
   toast,
+  toastOnFailure,
   Section,
   Notice,
 } from "../../../components";
@@ -27,6 +28,7 @@ import { ICON_STROKE, iconSize, radius, space, useTheme } from "../../../theme";
 import { ConnectionBanner } from "../ui";
 
 const APP_ICON = 32;
+const OPEN_FAILED = "Could not open that setting";
 
 function useListenerAccess() {
   const [enabled, setEnabled] = useState(() => notifications.isListenerEnabled());
@@ -44,9 +46,13 @@ export function AppIcon({ pkg }: { pkg: string }) {
   const [uri, setUri] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void notifications.getAppIcon(pkg, 72).then((icon) => {
-      if (live) setUri(icon);
-    });
+    // No icon is not worth a message: the placeholder stays.
+    notifications
+      .getAppIcon(pkg, 72)
+      .then((icon) => {
+        if (live) setUri(icon);
+      })
+      .catch(() => undefined);
     return () => {
       live = false;
     };
@@ -92,19 +98,20 @@ const setAppEnabled = async (pkg: string, enabled: boolean) => {
 };
 
 function AppRow({ app }: { app: NotificationApp }) {
-  const [value, setValue] = useState(app.enabled);
-  useEffect(() => setValue(app.enabled), [app.enabled]);
+  const [pending, setPending] = useState<boolean | null>(null);
+  // Holds the switch until the saved row catches up, so it does not flick back.
+  if (pending === app.enabled) setPending(null);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
       <AppIcon pkg={app.package} />
       <View style={{ flex: 1 }}>
         <SwitchRow
           title={app.name}
-          value={value}
+          value={pending ?? app.enabled}
           onChange={(next) => {
-            setValue(next);
+            setPending(next);
             setAppEnabled(app.package, next).catch(() => {
-              setValue(!next);
+              setPending(null);
               toast("Could not save");
             });
           }}
@@ -119,12 +126,12 @@ function RestrictedHelp() {
     <Notice messages={[RESTRICTED_SETTING_GUIDANCE]}>
       <Button
         label="Open notification access"
-        onPress={() => void notifications.openListenerSettings()}
+        onPress={() => toastOnFailure(notifications.openListenerSettings(), OPEN_FAILED)}
       />
       <Button
         label="Open app info"
         variant="secondary"
-        onPress={() => void notifications.openAppDetailsSettings()}
+        onPress={() => toastOnFailure(notifications.openAppDetailsSettings(), OPEN_FAILED)}
       />
     </Notice>
   );
@@ -132,22 +139,25 @@ function RestrictedHelp() {
 
 export function Notifications() {
   const router = useRouter();
-  const settings = useSettingsStore();
+  const notifyMessageSwitch = useSettingsStore((state) => state.notifyMessageSwitch);
+  const smsRemind = useSettingsStore((state) => state.smsRemind);
+  const notifyOthers = useSettingsStore((state) => state.notifyOthers);
+  const update = useSettingsStore((state) => state.update);
   const access = useListenerAccess();
   const apps = useNotificationApps();
   const installed = useInstalledPackages();
   const [showHelp, setShowHelp] = useState(false);
-  const master = settings.notifyMessageSwitch && access;
+  const master = notifyMessageSwitch && access;
 
   const toggleMaster = (on: boolean) => {
     if (on && !access) {
       setShowHelp(true);
-      void notifications.openListenerSettings();
+      toastOnFailure(notifications.openListenerSettings(), OPEN_FAILED);
       return;
     }
     setShowHelp(false);
-    settings.update({ notifyMessageSwitch: on });
-    if (on) void notifications.rebindListener();
+    update({ notifyMessageSwitch: on });
+    if (on) toastOnFailure(notifications.rebindListener(), "Could not reach notifications");
   };
 
   const toggleSms = async (on: boolean) => {
@@ -156,16 +166,16 @@ export function Notifications() {
       toast("SMS permission is needed");
       return;
     }
-    settings.update({ smsRemind: on });
+    update({ smsRemind: on });
   };
 
   useEffect(() => {
     // Access came back from settings: finish what the switch started.
-    if (access && showHelp && !settings.notifyMessageSwitch) {
-      settings.update({ notifyMessageSwitch: true });
+    if (access && showHelp && !notifyMessageSwitch) {
+      update({ notifyMessageSwitch: true });
       setShowHelp(false);
     }
-  }, [access, showHelp, settings]);
+  }, [access, showHelp, notifyMessageSwitch, update]);
 
   const shown = apps?.filter((a) => a.custom || !installed || installed.has(a.package));
   return (
@@ -181,11 +191,11 @@ export function Notifications() {
         <SwitchRow
           title="SMS"
           subtitle="Show text messages on the watch"
-          value={settings.smsRemind}
-          onChange={(on) => void toggleSms(on)}
+          value={smsRemind}
+          onChange={(on) => toastOnFailure(toggleSms(on), "Could not change SMS alerts")}
         />
       </Section>
-      {(showHelp || (settings.notifyMessageSwitch && !access)) && <RestrictedHelp />}
+      {(showHelp || (notifyMessageSwitch && !access)) && <RestrictedHelp />}
       {master && (
         <Section title="Apps">
           {shown === undefined && <Skeleton height={48} />}
@@ -195,8 +205,8 @@ export function Notifications() {
           <SwitchRow
             title="Everything else"
             subtitle="Apps not on this list"
-            value={settings.notifyOthers}
-            onChange={(notifyOthers) => settings.update({ notifyOthers })}
+            value={notifyOthers}
+            onChange={(notifyOthers) => update({ notifyOthers })}
           />
           <ListRow
             icon={Plus}

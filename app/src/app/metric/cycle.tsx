@@ -8,7 +8,6 @@ import {
   Card,
   ChartLegend,
   EmptyState,
-  ErrorScreen,
   Screen,
   Sheet,
   Skeleton,
@@ -25,19 +24,20 @@ import { useToday } from "@/features/health/hooks";
 import { CYCLE_DAY_LABEL, cycleOutlook } from "@/features/health/model/cycle";
 import { dayLabel, shortDay } from "@/features/health/model/format";
 import { MonthCalendar } from "@/features/health/MonthCalendar";
-import { StatGrid } from "@/features/health/ui";
+import { StatGrid, useOpen } from "@/features/health/ui";
 import { type Calendar, type CycleConfig, cycleDayAt, cycleCalendar } from "@/health";
+import { cycleSavedText } from "@/features/health/cycleDraft";
 import { haptic } from "@/lib/haptics";
 import { radius, space, useTheme } from "@/theme";
-
-export const ErrorBoundary = ErrorScreen;
 
 function CycleScreen() {
   const router = useRouter();
   const { colors, metric } = useTheme();
   const today = useToday();
   const cycle = useMenstrualCycle();
+  /** Stays set while the sheet closes, so its text does not change during the exit. */
   const [picked, setPicked] = useState<Calendar | null>(null);
+  const pickedSheet = useOpen();
 
   const settings = (
     <IconButton
@@ -79,18 +79,23 @@ function CycleScreen() {
   const mark = (calendar: Calendar) => {
     const day = cycleCalendar(config, calendar, calendar)[0];
     if (!day || day.type === "safe") return null;
-    if (day.type === "fertile") return { background: `${metric.cycle}33` };
+    if (day.type === "fertile") return { background: `${metric.cycle}33`, label: "Fertile window" };
     return day.forecast
-      ? { outline: metric.cycle }
-      : { background: metric.cycle, onBackground: colors.onAccent };
+      ? { outline: metric.cycle, label: "Expected period" }
+      : { background: metric.cycle, onBackground: colors.onAccent, label: "Period" };
+  };
+
+  const pick = (calendar: Calendar) => {
+    setPicked(calendar);
+    pickedSheet.show();
   };
 
   const startHere = async (calendar: Calendar) => {
-    setPicked(null);
+    pickedSheet.hide();
     try {
       const synced = await saveCycle({ ...cycle, startCalendar: calendar });
       haptic.success();
-      toast(synced ? "Saved and synced to your watch" : "Saved. It syncs when your watch connects");
+      toast(cycleSavedText(synced));
     } catch {
       toast("Could not save");
     }
@@ -113,7 +118,7 @@ function CycleScreen() {
         />
       )}
       <Card>
-        <MonthCalendar selected={undefined} mark={mark} onPress={setPicked} />
+        <MonthCalendar selected={undefined} mark={mark} onPress={pick} />
       </Card>
       <ChartLegend
         items={[
@@ -130,8 +135,8 @@ function CycleScreen() {
         </Text>
       </Card>
       <Sheet
-        visible={picked !== null}
-        onClose={() => setPicked(null)}
+        visible={pickedSheet.open}
+        onClose={pickedSheet.hide}
         title={picked ? dayLabel(picked) : undefined}
       >
         <View style={{ gap: space.md }}>

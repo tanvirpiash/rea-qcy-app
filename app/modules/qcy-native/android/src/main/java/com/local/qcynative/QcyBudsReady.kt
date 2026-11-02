@@ -58,6 +58,12 @@ class QcyBluetoothLinkReceiver : BroadcastReceiver() {
     if (intent.action == BluetoothDevice.ACTION_ACL_CONNECTED) {
       PlatformMonitors.ensureStarted(context)
       QcyBudsReady.sync(context)
+      val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+      if (device != null) {
+        // A device came into reach: JS can connect now instead of waiting for its next retry.
+        QcyForegroundService.holdHandoffLock(context)
+        QcyEvents.emitIfObserved(QcyEvents.BLUETOOTH_LINK_UP, mapOf("address" to device.address))
+      }
     }
   }
 }
@@ -78,6 +84,8 @@ object QcyBudsReady {
 
   private const val WAKE_GAP_MS = 60_000L
   private const val COOLDOWN_MS = 30_000L
+  /** Adverts repeat for as long as the buds are awake, and each nudge starts a connect. */
+  private const val NEARBY_GAP_MS = 60_000L
   private const val DISMISS_AFTER_MS = 30_000L
   /** Buds left idle may advertise for a long time: the card must still go away. */
   private const val MAX_SHOWN_MS = 2 * 60_000L
@@ -102,6 +110,7 @@ object QcyBudsReady {
   private var lastText: String? = null
   private var lastPostAt = 0L
   private var lastLogged: String? = null
+  private var lastNearbyAt = 0L
 
   private fun scanIntent(context: Context): PendingIntent =
     // Mutable: the system adds the scan results to this intent.
@@ -287,6 +296,11 @@ object QcyBudsReady {
     val seen = prefs.budsLastSeenAt.takeIf { it <= now } ?: 0L
     val woke = prefs.budsReadyAt.takeIf { it <= now } ?: 0L
     prefs.budsLastSeenAt = now
+    if (!linkUp && (lastNearbyAt == 0L || now - lastNearbyAt >= NEARBY_GAP_MS)) {
+      lastNearbyAt = now
+      QcyForegroundService.holdHandoffLock(context)
+      QcyEvents.emitIfObserved(QcyEvents.BUDS_NEARBY, emptyMap())
+    }
     val left = side(data[5])
     val right = side(data[6])
     val case = caseLevel(prefs, data[7])

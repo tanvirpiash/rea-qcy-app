@@ -64,6 +64,24 @@ export function dailyActivitySeries(rows: StepRow[], from: Calendar, to: Calenda
   }));
 }
 
+/** DERIVED. The same series from one summed row per day, so history stays out of JS. */
+export function activityFromDays(
+  rows: { calendar: Calendar; steps: number; calories: number; distanceM: number }[],
+  from: Calendar,
+  to: Calendar,
+): DayActivity[] {
+  const byDay = new Map(rows.map((row) => [row.calendar, row]));
+  return calendarRange(from, to).map((calendar) => {
+    const row = byDay.get(calendar);
+    return {
+      calendar,
+      steps: row?.steps ?? 0,
+      calories: row?.calories ?? 0,
+      distance: (row?.distanceM ?? 0) / 1000,
+    };
+  });
+}
+
 export interface RangeActivity extends ActivityTotals {
   /** Mean over days with steps. */
   avgSteps: number;

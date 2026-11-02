@@ -63,10 +63,10 @@ test("calendar helpers", () => {
   expect(addDays("20240228", 1)).toBe("20240229");
   expect(calendarRange("20260130", "20260202")).toHaveLength(4);
   // 2026-11-02 is a Monday.
-  expect(weekOf("20261102")).toEqual({ from: "20261031", to: "20261106" });
+  expect(weekOf("20261102", 6)).toEqual({ from: "20261031", to: "20261106" });
   expect(monthOf("20240210")).toEqual({ from: "20240201", to: "20240229" });
   expect(last14Days("20261102")).toHaveLength(14);
   expect(last14Days("20261102").at(-1)).toBe("20261102");
-  expect(last8Weeks("20261102").at(-1)!.from).toBe("20261031");
+  expect(last8Weeks("20261102", 6).at(-1)!.from).toBe("20261031");
   expect(last12Months("20261102")[0]!.from).toBe("20251201");
 });

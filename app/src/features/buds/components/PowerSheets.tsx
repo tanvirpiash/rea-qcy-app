@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 
 import {
@@ -11,6 +11,7 @@ import {
   Text,
   TextField,
   toast,
+  useOpenCount,
 } from "@/components";
 import { haptic } from "@/lib/haptics";
 import { POWER_OFF_MAX_CUSTOM_MINUTES, POWER_OFF_PRESET_MINUTES } from "@/protocols/buds/constants";
@@ -102,6 +103,46 @@ export function PowerTimerSheet({
   );
 }
 
+function RenameForm({
+  layout,
+  current,
+  onClose,
+}: {
+  layout: PanelRenameLayout;
+  current: string;
+  onClose(): void;
+}) {
+  const [name, setName] = useState(current);
+  const trimmed = name.trim();
+  const bytes = utf8Length(trimmed);
+  const tooLong = bytes > layout.maxLength;
+  return (
+    <View style={{ gap: space.md }}>
+      <TextField
+        value={name}
+        onChangeText={setName}
+        autoFocus
+        selectTextOnFocus
+        accessibilityLabel={layout.name}
+      />
+      <Text variant="label" tone={tooLong ? "danger" : "muted"}>
+        {tooLong
+          ? `Too long by ${bytes - layout.maxLength} bytes`
+          : t("pairname_tip").replace("\n", " ")}
+      </Text>
+      <Button
+        label="Save"
+        disabled={trimmed === "" || tooLong || trimmed === current}
+        onPress={() => {
+          renameBuds(trimmed);
+          haptic.success();
+          onClose();
+        }}
+      />
+    </View>
+  );
+}
+
 export function RenameSheet({
   layout,
   visible,
@@ -113,38 +154,10 @@ export function RenameSheet({
   current: string;
   onClose(): void;
 }) {
-  const [name, setName] = useState(current);
-  useEffect(() => {
-    if (visible) setName(current);
-  }, [visible, current]);
-  const trimmed = name.trim();
-  const bytes = utf8Length(trimmed);
-  const tooLong = bytes > layout.maxLength;
+  const opened = useOpenCount(visible);
   return (
     <Sheet visible={visible} onClose={onClose} title={layout.name}>
-      <View style={{ gap: space.md }}>
-        <TextField
-          value={name}
-          onChangeText={setName}
-          autoFocus
-          selectTextOnFocus
-          accessibilityLabel={layout.name}
-        />
-        <Text variant="label" tone={tooLong ? "danger" : "muted"}>
-          {tooLong
-            ? `Too long by ${bytes - layout.maxLength} bytes`
-            : t("pairname_tip").replace("\n", " ")}
-        </Text>
-        <Button
-          label="Save"
-          disabled={trimmed === "" || tooLong || trimmed === current}
-          onPress={() => {
-            renameBuds(trimmed);
-            haptic.success();
-            onClose();
-          }}
-        />
-      </View>
+      <RenameForm key={opened} layout={layout} current={current} onClose={onClose} />
     </Sheet>
   );
 }

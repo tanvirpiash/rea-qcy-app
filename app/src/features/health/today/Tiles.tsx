@@ -8,17 +8,16 @@ import { useWeather } from "@/cloud";
 import { Card, MetricTile, Skeleton, Sparkline, Text, useHeroSource } from "@/components";
 import {
   useDailyTotal,
-  useHeartRates,
   useLatestVitals,
   useMenstrualCycle,
-  useOxygen,
+  useRecentHeartRates,
+  useRecentOxygen,
+  useRecentStress,
   useSleep,
   useSteps,
-  useStress,
 } from "@/db/hooks";
 import type { SleepSessionRow } from "@/db/repositories/health";
 import {
-  addDays,
   type Calendar,
   type CycleConfig,
   fiveDayForecast,
@@ -26,6 +25,7 @@ import {
   type TodayPhase,
   todayPhase,
 } from "@/health";
+import { useNow } from "@/lib/useNow";
 import { useSettingsStore, useWatchStore } from "@/store";
 import { ICON_STROKE, iconSize, radius, space, useTheme } from "@/theme";
 
@@ -50,15 +50,17 @@ const LoadingTile = () => (
   </Card>
 );
 
-const nowSeconds = () => Math.floor(Date.now() / 1000);
+/** Tiles show ages and a rolling window, which change with the clock and not with their data. */
+const CLOCK_TICK_MS = 60_000;
+const TREND_HOURS = 5;
 
-const readingCaption = (time: number | null, clock24h: boolean, today: Calendar) => {
+const readingCaption = (time: number | null, clock24h: boolean, today: Calendar, nowMs: number) => {
   if (time === null) return "No data yet";
   const when = new Date(time * 1000);
   const sameDay =
     `${when.getFullYear()}${String(when.getMonth() + 1).padStart(2, "0")}${String(when.getDate()).padStart(2, "0")}` ===
     today;
-  return sameDay ? timeOf(time, clock24h) : ageLabel(time * 1000, Date.now());
+  return sameDay ? timeOf(time, clock24h) : ageLabel(time * 1000, nowMs);
 };
 
 export function HeartTile({ today, onLongPress }: TileProps) {
@@ -68,10 +70,11 @@ export function HeartTile({ today, onLongPress }: TileProps) {
   const vitals = useLatestVitals();
   const live = useWatchStore((s) => s.liveHeartRate);
   const hero = useHeroSource("metric:heart");
-  const samples = useHeartRates(addDays(today, -1), today);
+  const samples = useRecentHeartRates(TREND_HOURS);
+  const clock = useNow(CLOCK_TICK_MS);
   if (!vitals) return <LoadingTile />;
   const now = heartNow(live, vitals.heartRate);
-  const trend = lastHours(samples ?? [], 5, nowSeconds());
+  const trend = lastHours(samples ?? [], TREND_HOURS, Math.floor(clock / 1000));
   return (
     <MetricTile
       title="Heart rate"
@@ -79,7 +82,7 @@ export function HeartTile({ today, onLongPress }: TileProps) {
       color={metric.heart}
       value={now?.rate ?? null}
       unit="bpm"
-      caption={readingCaption(now?.time ?? null, clock24h, today)}
+      caption={readingCaption(now?.time ?? null, clock24h, today, clock)}
       hero={hero}
       onPress={() => router.push("/metric/heart")}
       onLongPress={onLongPress}
@@ -94,10 +97,11 @@ export function Spo2Tile({ today, onLongPress }: TileProps) {
   const { metric } = useTheme();
   const clock24h = useSettingsStore((s) => s.clock24h);
   const vitals = useLatestVitals();
-  const samples = useOxygen(addDays(today, -1), today);
+  const samples = useRecentOxygen(TREND_HOURS);
   const hero = useHeroSource("metric:spo2");
+  const clock = useNow(CLOCK_TICK_MS);
   if (!vitals) return <LoadingTile />;
-  const trend = lastHours(samples ?? [], 5, nowSeconds());
+  const trend = lastHours(samples ?? [], TREND_HOURS, Math.floor(clock / 1000));
   return (
     <MetricTile
       title="Blood oxygen"
@@ -105,7 +109,7 @@ export function Spo2Tile({ today, onLongPress }: TileProps) {
       color={metric.spo2}
       value={vitals.oxygen?.value ?? null}
       unit="%"
-      caption={readingCaption(vitals.oxygen?.time ?? null, clock24h, today)}
+      caption={readingCaption(vitals.oxygen?.time ?? null, clock24h, today, clock)}
       hero={hero}
       onPress={() => router.push("/metric/spo2")}
       onLongPress={onLongPress}
@@ -120,17 +124,18 @@ export function StressTile({ today, onLongPress }: TileProps) {
   const { metric } = useTheme();
   const clock24h = useSettingsStore((s) => s.clock24h);
   const vitals = useLatestVitals();
-  const samples = useStress(addDays(today, -1), today);
+  const samples = useRecentStress(TREND_HOURS);
   const hero = useHeroSource("metric:stress");
+  const clock = useNow(CLOCK_TICK_MS);
   if (!vitals) return <LoadingTile />;
-  const trend = lastHours(samples ?? [], 5, nowSeconds());
+  const trend = lastHours(samples ?? [], TREND_HOURS, Math.floor(clock / 1000));
   return (
     <MetricTile
       title="Stress"
       icon={METRIC_ICONS.stress}
       color={metric.stress}
       value={vitals.stress?.value ?? null}
-      caption={readingCaption(vitals.stress?.time ?? null, clock24h, today)}
+      caption={readingCaption(vitals.stress?.time ?? null, clock24h, today, clock)}
       hero={hero}
       onPress={() => router.push("/metric/stress")}
       onLongPress={onLongPress}
@@ -276,7 +281,8 @@ export function WeatherTile({ onLongPress }: TileProps) {
   const fahrenheit = useSettingsStore((s) => s.fahrenheit);
   const place = useSettingsStore((s) => s.weatherPlace);
   const { data, isPending } = useWeather(place);
-  const view = weatherView(data, { fahrenheit, nowMs: Date.now() });
+  const nowMs = useNow(CLOCK_TICK_MS);
+  const view = weatherView(data, { fahrenheit, nowMs });
   if (place && isPending) return <LoadingTile />;
   const open = () => router.push(place ? "/metric/weather" : "/metric/weather-location");
   if (!view) {

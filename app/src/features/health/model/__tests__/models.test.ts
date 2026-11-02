@@ -13,7 +13,7 @@ import {
   showCard,
   visibleCards,
 } from "../cards";
-import { cycleOutlook, localMidnightSeconds, monthGrid, validateCycle } from "../cycle";
+import { clampMonth, cycleOutlook, localMidnightSeconds, monthGrid, validateCycle } from "../cycle";
 import { weekdayLetter } from "../format";
 import { ageLabel, clockLabel, formatMinutes, heightText, weightText } from "../format";
 import { activeMinutes, heartNow, recentNight, summaryForToday, todayActivity } from "../today";
@@ -119,10 +119,10 @@ describe("today", () => {
     expect(todayActivity(live, stored, [])).toEqual({ steps: 900, calories: 20, distance: 0.7 });
   });
   test("yesterday's summary is not today's", () => {
-    const noon = new Date(2026, 10, 2, 12).getTime();
-    expect(summaryForToday("x", noon, "20261102")).toBe("x");
-    expect(summaryForToday("x", noon, "20261103")).toBeNull();
+    expect(summaryForToday("x", "20261102", "20261102")).toBe("x");
+    expect(summaryForToday("x", "20261102", "20261103")).toBeNull();
     expect(summaryForToday("x", null, "20261102")).toBeNull();
+    expect(summaryForToday(null, "20261102", "20261102")).toBeNull();
   });
   test("the newer heart reading wins", () => {
     const stored = { rate: 60, time: 100, calendar: "x", minute: 1 };
@@ -159,7 +159,7 @@ describe("cycle", () => {
     expect(validateCycle({ ...ok, startCalendar: "20261201" }, "20261102")).toBe("future");
   });
   test("grid is six weeks from Saturday", () => {
-    const grid = monthGrid(2026, 10);
+    const grid = monthGrid(2026, 10, 6);
     expect(grid).toHaveLength(42);
     expect(grid[0]!.calendar).toBe("20261031");
     expect(grid[0]!.outside).toBe(true);
@@ -177,7 +177,30 @@ describe("cycle", () => {
   });
   test("a month starting on Saturday has no leading days", () => {
     // 1 Aug 2026 is a Saturday.
-    expect(monthGrid(2026, 7)[0]).toEqual({ calendar: "20260801", outside: false });
+    expect(monthGrid(2026, 7, 6)[0]).toEqual({ calendar: "20260801", outside: false });
+  });
+  test("a picked month stays inside the limits", () => {
+    const [min, max] = ["19060101", "20261101"];
+    expect(clampMonth(2000, 5, min, max)).toEqual({ year: 2000, monthIndex: 5 });
+    expect(clampMonth(2026, 11, min, max)).toEqual({ year: 2026, monthIndex: 10 });
+    expect(clampMonth(2026, 10, min, max)).toEqual({ year: 2026, monthIndex: 10 });
+    expect(clampMonth(1905, 11, min, max)).toEqual({ year: 1906, monthIndex: 0 });
+  });
+  test("the grid follows the chosen start", () => {
+    // 1 Nov 2026 is a Sunday.
+    expect(monthGrid(2026, 10, 0)[0]).toEqual({ calendar: "20261101", outside: false });
+    const monday = monthGrid(2026, 10, 1);
+    expect(monday[0]).toEqual({ calendar: "20261026", outside: true });
+    expect(monday.slice(0, 7).map((cell) => weekdayLetter(cell.calendar))).toEqual([
+      "M",
+      "T",
+      "W",
+      "T",
+      "F",
+      "S",
+      "S",
+    ]);
+    expect(monday).toHaveLength(42);
   });
   test("outlook projects from an old start", () => {
     const config = { start: "20260101", periodDays: 5, cycleDays: 28 };

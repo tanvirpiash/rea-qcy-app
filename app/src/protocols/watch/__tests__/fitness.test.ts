@@ -5,6 +5,7 @@ import * as fitness from "../commands/fitness";
 import * as sleep from "../commands/sleep";
 import { Reassembler } from "../framing";
 import {
+  completeSleepRuns,
   computeSyncRange,
   nextCursor,
   syncFitness,
@@ -230,11 +231,26 @@ describe("sync ranges, spec 5d.15 and 6a.4", () => {
     expect(computeSyncRange("workout", now - 7200, now, UTC8).start).toBe(now - 10800);
   });
 
-  test("sleep starts at 23:00 local the day before", () => {
+  test("sleep starts at the last local noon at least a day before the cursor", () => {
     const cursor = 1716481740; // 2024-05-24 00:29 UTC+8
     const { start } = computeSyncRange("sleep", cursor, cursor + 3600, UTC8);
-    expect((start + 8 * 3600) % 86400).toBe(23 * 3600);
-    expect(sleep.calendarOf(start, 8 * 3600)).toBe("20240523");
+    expect((start + 8 * 3600) % 86400).toBe(12 * 3600);
+    expect(sleep.calendarOf(start, 8 * 3600)).toBe("20240522");
+    expect(cursor - start).toBeGreaterThanOrEqual(86400);
+    expect(cursor - start).toBeLessThan(2 * 86400);
+  });
+
+  test("a sync past midnight still covers any bedtime of that night", () => {
+    const zone = () => 0;
+    const midnight = 1716508800; // 2024-05-24 00:00 UTC
+    for (const bed of [-5 * 3600, -3600, -60]) {
+      for (const sync of [1800, 5 * 3600]) {
+        const cursor = midnight + sync;
+        expect(computeSyncRange("sleep", cursor, cursor + 1200, zone).start).toBeLessThan(
+          midnight + bed,
+        );
+      }
+    }
   });
 
   test("first run and bad cursor", () => {
@@ -372,6 +388,33 @@ describe("sleep", () => {
     const run = scripted({ [request]: ["01 C6 AA 04 FD FD 00"] });
     const result = await syncSleep(run, { start: 1, end: 2 }, 5000, UTC8);
     expect(result).toEqual({ rows: [], sessions: [], nextCursor: 4940 });
+  });
+});
+
+describe("only whole sleeps are kept", () => {
+  const r = (type: number, start: number) => ({ type, start, end: start + 60, minutes: 1 });
+  const [DEEP, START, END] = [sleep.SLEEP_TYPE.deep, sleep.SLEEP_TYPE.start, sleep.SLEEP_TYPE.end];
+
+  test("a night still in progress is left for a later sync", () => {
+    const whole = [r(START, 100), r(DEEP, 100), r(END, 200)];
+    expect(completeSleepRuns([...whole, r(START, 300), r(DEEP, 300)])).toEqual(whole);
+  });
+
+  test("a run that lost its END is dropped, the next is kept", () => {
+    const whole = [r(START, 300), r(DEEP, 300), r(END, 400)];
+    expect(completeSleepRuns([r(START, 100), r(DEEP, 100), ...whole])).toEqual(whole);
+  });
+
+  test("a first run cut by the range cannot replace the stored whole night", () => {
+    const whole = [r(START, 300), r(DEEP, 300), r(END, 400)];
+    expect(completeSleepRuns([r(DEEP, 100), r(END, 200), ...whole])).toEqual(whole);
+  });
+
+  test("the sync emits no session for a night with no END", async () => {
+    const start = 1716481740;
+    const run: Run = async () => [r(START, start), r(DEEP, start)] as never;
+    const result = await syncSleep(run, { start: 1, end: 2 }, 5000, UTC8);
+    expect(result.sessions).toEqual([]);
   });
 });
 

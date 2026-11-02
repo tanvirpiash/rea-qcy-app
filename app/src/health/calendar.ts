@@ -35,21 +35,24 @@ export interface DateRange {
   to: Calendar;
 }
 
-/** Every week in the app starts here, as `Date.getDay` counts: Saturday to Friday (owner). */
-export const WEEK_START = 6;
+/** The days a week may start on, as `Date.getDay` counts. Display and grouping only. */
+export const WEEK_STARTS = [6, 0, 1, 2, 3, 4, 5] as const;
+
+export type WeekStart = (typeof WEEK_STARTS)[number];
+
+/** Saturday to Friday, until the owner picks otherwise in App settings. */
+export const DEFAULT_WEEK_START: WeekStart = 6;
 
 /** `Date.getDay` values in the order the app shows a week. */
-export const WEEK_ORDER: readonly number[] = Array.from(
-  { length: 7 },
-  (_, i) => (WEEK_START + i) % 7,
-);
+export const weekOrder = (weekStart: WeekStart): number[] =>
+  Array.from({ length: 7 }, (_, i) => (weekStart + i) % 7);
 
 /** How far into its week a day is: 0 on the first day, 6 on the last. */
-export const dayOfWeek = (calendar: Calendar): number =>
-  (fromCalendar(calendar).getDay() - WEEK_START + 7) % 7;
+export const dayOfWeek = (calendar: Calendar, weekStart: WeekStart): number =>
+  (fromCalendar(calendar).getDay() - weekStart + 7) % 7;
 
-export function weekOf(calendar: Calendar): DateRange {
-  const from = addDays(calendar, -dayOfWeek(calendar));
+export function weekOf(calendar: Calendar, weekStart: WeekStart): DateRange {
+  const from = addDays(calendar, -dayOfWeek(calendar, weekStart));
   return { from, to: addDays(from, 6) };
 }
 
@@ -65,8 +68,8 @@ export function monthOf(calendar: Calendar): DateRange {
 export const last14Days = (today: Calendar): Calendar[] =>
   Array.from({ length: 14 }, (_, i) => addDays(today, i - 13));
 
-export const last8Weeks = (today: Calendar): DateRange[] =>
-  Array.from({ length: 8 }, (_, i) => weekOf(addDays(today, (i - 7) * 7)));
+export const last8Weeks = (today: Calendar, weekStart: WeekStart): DateRange[] =>
+  Array.from({ length: 8 }, (_, i) => weekOf(addDays(today, (i - 7) * 7), weekStart));
 
 export function last12Months(today: Calendar): DateRange[] {
   const d = fromCalendar(today);

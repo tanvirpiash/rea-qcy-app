@@ -13,8 +13,11 @@ import {
 import type { AppSettings } from "../store/settingsModel";
 import { useWatchStore } from "../store/watch";
 import type { NativeBridge } from "./nativeBridge";
+import type { WakeLocks } from "./wakeLocks";
 
 const FIND_PHONE_TIMEOUT_MS = 30_000;
+/** A send takes seconds at most, and stops waiting for the watch well inside this. */
+const FORWARD_WAKE_LOCK_MS = 10_000;
 
 export interface PhoneBridgeDeps {
   native: NativeBridge;
@@ -22,6 +25,7 @@ export interface PhoneBridgeDeps {
   watch(): WatchClient | null;
   settings(): AppSettings;
   note(text: string): void;
+  wake: WakeLocks;
 }
 
 interface CallEvent {
@@ -34,6 +38,7 @@ interface CallEvent {
 export class PhoneBridge {
   private appTypes = new Map<string, number>();
   private callTimer: ReturnType<typeof setTimeout> | null = null;
+  private releaseCallDelay: (() => void) | null = null;
   private rejectedOnWatch = false;
 
   constructor(private readonly deps: PhoneBridgeDeps) {}
@@ -88,29 +93,35 @@ export class PhoneBridge {
     return (error: unknown) => this.deps.note(`${what} failed: ${String(error)}`);
   }
 
+  /** These start with the screen off as often as not, and a send is many BLE packets. */
+  private forward(what: string, send: (client: WatchClient) => Promise<unknown>): void {
+    const client = this.deps.watch();
+    if (!client) return;
+    const release = this.deps.wake.acquire(FORWARD_WAKE_LOCK_MS);
+    send(client).catch(this.report(what)).finally(release);
+  }
+
   private onNotification(pkg: string, title: string, text: string, appLabel?: string | null): void {
     const type = this.appTypes.get(pkg) ?? VENDOR_MESSAGE_TYPE.other;
     const message = watchNotificationText(title, text, appLabel);
     // SMS has its own event: forwarding a messaging app's copy would show it twice.
     if (!message || type === VENDOR_MESSAGE_TYPE.sms) return;
-    this.deps
-      .watch()
-      ?.sendMessage({ type, ...message, sourcePackage: pkg, vibrate: true })
-      .catch(this.report("notification"));
+    this.forward("notification", (client) =>
+      client.sendMessage({ type, ...message, sourcePackage: pkg, vibrate: true }),
+    );
   }
 
   private onSms(sender: string, body: string): void {
     if (!this.deps.settings().smsRemind) return;
-    this.deps
-      .watch()
-      ?.sendMessage({
+    this.forward("sms", (client) =>
+      client.sendMessage({
         type: VENDOR_MESSAGE_TYPE.sms,
         title: sender,
         content: body,
         sourcePackage: "",
         vibrate: true,
-      })
-      .catch(this.report("sms"));
+      }),
+    );
   }
 
   private endCall(): void {
@@ -118,29 +129,39 @@ export class PhoneBridge {
     void this.deps.native.calls.end().catch(() => false);
   }
 
-  private onCall(event: CallEvent): void {
+  private clearCallDelay(): void {
     if (this.callTimer) clearTimeout(this.callTimer);
     this.callTimer = null;
+    this.releaseCallDelay?.();
+    this.releaseCallDelay = null;
+  }
+
+  private onCall(event: CallEvent): void {
+    this.clearCallDelay();
     const s = this.deps.settings();
-    const client = this.deps.watch();
     const display = event.contactName ?? event.number ?? "Incoming call";
     if (event.state === "ringing") {
       this.rejectedOnWatch = false;
       if (!s.callRemind) return;
-      const send = () => {
-        this.deps
-          .watch()
-          ?.notifyIncomingCall(display, event.number ?? "")
-          .catch(this.report("call"));
-      };
-      if (s.callDelayEnabled) this.callTimer = setTimeout(send, s.callDelaySeconds * 1000);
-      else send();
+      const send = () =>
+        this.forward("call", (client) => client.notifyIncomingCall(display, event.number ?? ""));
+      if (s.callDelayEnabled) {
+        const delayMs = s.callDelaySeconds * 1000;
+        // The timer is held back too if the CPU sleeps, and this alert is the one that can't wait.
+        this.releaseCallDelay = this.deps.wake.acquire(delayMs + FORWARD_WAKE_LOCK_MS);
+        this.callTimer = setTimeout(() => {
+          send();
+          this.clearCallDelay();
+        }, delayMs);
+      } else {
+        send();
+      }
       return;
     }
-    client?.notifyHangup().catch(this.report("call end"));
+    this.forward("call end", (client) => client.notifyHangup());
     const missed = event.state === "idle" && event.wasRinging && !this.rejectedOnWatch;
     if (missed && s.callRemind) {
-      client?.notifyMissedCall(display, event.number ?? "").catch(this.report("missed call"));
+      this.forward("missed call", (client) => client.notifyMissedCall(display, event.number ?? ""));
     }
   }
 

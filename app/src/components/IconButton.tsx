@@ -9,6 +9,8 @@ export interface IconButtonProps {
   label: string;
   onPress(): void;
   onLongPress?(): void;
+  /** Ends a hold started by `onLongPress`. */
+  onPressOut?(): void;
   disabled?: boolean;
   /** A pill behind the icon, for steppers. Plain otherwise, for bars and rows. */
   filled?: boolean;
@@ -23,6 +25,7 @@ export function IconButton({
   label,
   onPress,
   onLongPress,
+  onPressOut,
   disabled,
   filled,
   color,
@@ -39,6 +42,7 @@ export function IconButton({
       delayLongPress={onLongPress ? 250 : undefined}
       onPress={onPress}
       onLongPress={onLongPress}
+      onPressOut={onPressOut}
       style={[
         {
           width: MIN_TAP,

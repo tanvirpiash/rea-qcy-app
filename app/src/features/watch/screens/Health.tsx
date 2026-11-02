@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { Labeled, ListRow, Screen, Slider, SwitchRow, Section } from "../../../components";
 import { useSettingsStore } from "../../../store";
 import { useTheme } from "../../../theme";
@@ -22,8 +24,9 @@ function Limit({
   color: string;
   onCommit(value: number): void;
 }) {
+  const [dragging, setDragging] = useState<number | null>(null);
   return (
-    <Labeled label={title} value={`${value} bpm`}>
+    <Labeled label={title} value={`${dragging ?? value} bpm`}>
       <Slider
         label={title}
         min={min}
@@ -31,7 +34,12 @@ function Limit({
         step={step}
         value={value}
         color={color}
-        onCommit={onCommit}
+        onChange={setDragging}
+        onCancel={() => setDragging(null)}
+        onCommit={(next) => {
+          setDragging(null);
+          onCommit(next);
+        }}
       />
     </Labeled>
   );
@@ -40,7 +48,13 @@ function Limit({
 /** Only what S7 has: no schedules, no app-started tests, no blood pressure, no breathing. */
 export function Health() {
   const { metric } = useTheme();
-  const s = useSettingsStore();
+  const autoRateCheck = useSettingsStore((state) => state.autoRateCheck);
+  const alertHeartRateOn = useSettingsStore((state) => state.alertHeartRateOn);
+  const maxHeart = useSettingsStore((state) => state.maxHeart);
+  const minHeart = useSettingsStore((state) => state.minHeart);
+  const oxygenOpen = useSettingsStore((state) => state.oxygenOpen);
+  const moodPressureOpen = useSettingsStore((state) => state.moodPressureOpen);
+  const update = useSettingsStore((state) => state.update);
   return (
     <Screen title="Health monitoring" back>
       <ConnectionBanner offlineNote={CHANGES_WAIT} />
@@ -50,34 +64,34 @@ export function Health() {
           iconColor={metric.heart}
           title="Auto heart rate"
           subtitle="Measures through the day and night"
-          value={s.autoRateCheck}
-          onChange={(autoRateCheck) => s.update({ autoRateCheck })}
+          value={autoRateCheck}
+          onChange={(autoRateCheck) => update({ autoRateCheck })}
         />
         <SwitchRow
           title="Heart rate alerts"
           subtitle="The watch alerts you outside these limits"
-          value={s.alertHeartRateOn}
-          onChange={(alertHeartRateOn) => s.update({ alertHeartRateOn })}
+          value={alertHeartRateOn}
+          onChange={(alertHeartRateOn) => update({ alertHeartRateOn })}
         />
-        {s.alertHeartRateOn && (
+        {alertHeartRateOn && (
           <>
             <Limit
               title="High limit"
-              value={s.maxHeart}
+              value={maxHeart}
               min={100}
               max={170}
               step={10}
               color={metric.heart}
-              onCommit={(maxHeart) => s.update({ maxHeart })}
+              onCommit={(maxHeart) => update({ maxHeart })}
             />
             <Limit
               title="Low limit"
-              value={s.minHeart}
+              value={minHeart}
               min={40}
               max={60}
               step={5}
               color={metric.heart}
-              onCommit={(minHeart) => s.update({ minHeart })}
+              onCommit={(minHeart) => update({ minHeart })}
             />
           </>
         )}
@@ -88,16 +102,16 @@ export function Health() {
           iconColor={metric.spo2}
           title="SpO2"
           subtitle="Automatic blood oxygen"
-          value={s.oxygenOpen}
-          onChange={(oxygenOpen) => s.update({ oxygenOpen })}
+          value={oxygenOpen}
+          onChange={(oxygenOpen) => update({ oxygenOpen })}
         />
         <SwitchRow
           icon={METRIC_ICONS.stress}
           iconColor={metric.stress}
           title="Stress"
           subtitle="Automatic stress"
-          value={s.moodPressureOpen}
-          onChange={(moodPressureOpen) => s.update({ moodPressureOpen })}
+          value={moodPressureOpen}
+          onChange={(moodPressureOpen) => update({ moodPressureOpen })}
         />
       </Section>
       <Section title="Sleep">

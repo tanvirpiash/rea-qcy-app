@@ -28,6 +28,10 @@ const BOND_TEXT: Record<BondState, string> = {
   none: "Not paired",
 };
 
+const isRefused = (state: string) => state === "denied" || state === "unavailable";
+const audioRefused = (result: { a2dp: string; hfp: string }) =>
+  isRefused(result.a2dp) || isRefused(result.hfp);
+
 const sameDevice = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 function usePairing(address: string | null) {
@@ -81,8 +85,7 @@ function usePairing(address: string | null) {
     if (!address) return;
     try {
       const result = await classicBluetooth.connectProfiles(address);
-      const refused = (state: string) => state === "denied" || state === "unavailable";
-      if (refused(result.a2dp) || refused(result.hfp)) setBlocked(true);
+      if (audioRefused(result)) setBlocked(true);
       else haptic.success();
     } catch {
       setBlocked(true);

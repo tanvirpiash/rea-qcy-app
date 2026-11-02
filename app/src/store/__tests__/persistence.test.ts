@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { ensureHydrated } from "../hydration";
+import { ensureHydrated, resetStore } from "../hydration";
 import { DEFAULT_PROFILE, sanitizeProfile, toWatchProfile } from "../profileModel";
 import { DEFAULT_SETTINGS, sanitizeSettings, TODAY_CARDS } from "../settingsModel";
 import { createTableStorage, type TableRepo } from "../tableStorage";
@@ -84,6 +84,15 @@ describe("hydration", () => {
 });
 
 describe("sanitizeSettings", () => {
+  test("the week start keeps only the three choices, Sunday included", () => {
+    for (const weekStart of [0, 1, 2, 3, 4, 5, 6]) {
+      expect(sanitizeSettings({ weekStart }) as unknown).toEqual({ weekStart });
+    }
+    for (const weekStart of [7, 1.5, -1, Number.NaN, "6", null]) {
+      expect(sanitizeSettings({ weekStart })).toEqual({});
+    }
+  });
+
   test("drops unknown keys and wrong types, keeps good values", () => {
     const out = sanitizeSettings({
       legacy: true,
@@ -144,5 +153,36 @@ describe("profile", () => {
     expect(profile.birthYear).toBe(2000);
     expect(profile.birthMonth).toBe(1);
     expect(profile.birthDay).toBe(1);
+  });
+});
+
+describe("resetStore", () => {
+  const make = () => {
+    const t = table({ "store.s": saved({ a: 9, b: 8 }) });
+    const store = create<{ a: number; b: number }>()(
+      persist(() => ({ a: 1, b: 2 }), {
+        name: "s",
+        storage: createTableStorage(async () => t.repo),
+      }),
+    );
+    return { store, t };
+  };
+
+  test("old values cannot come back with the next save", async () => {
+    const { store, t } = make();
+    await store.persist.rehydrate();
+    expect(store.getState().a).toBe(9);
+    resetStore(store);
+    expect(store.getState()).toEqual({ a: 1, b: 2 });
+    store.setState({ b: 5 });
+    await Promise.resolve();
+    expect(JSON.parse(t.rows.get("store.s")!).state).toEqual({ a: 1, b: 5 });
+  });
+
+  test("what must survive is kept", async () => {
+    const { store } = make();
+    await store.persist.rehydrate();
+    resetStore(store, (state) => ({ b: state.b }));
+    expect(store.getState()).toEqual({ a: 1, b: 8 });
   });
 });

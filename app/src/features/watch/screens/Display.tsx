@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 
 import {
@@ -67,9 +67,9 @@ function Language() {
       })
       .catch(() => setFailed(true));
   };
+  const onOnline = useEffectEvent(read);
   useEffect(() => {
-    if (online) read();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` only touches setState
+    if (online) onOnline();
   }, [online]);
   return (
     <>
@@ -99,8 +99,26 @@ function Language() {
 }
 
 export function Display() {
-  const s = useSettingsStore();
-  const [editing, setEditing] = useState<TimeField | null>(null);
+  const handBrightScreen = useSettingsStore((state) => state.handBrightScreen);
+  const offScreenTime = useSettingsStore((state) => state.offScreenTime);
+  const disturbOpen = useSettingsStore((state) => state.disturbOpen);
+  const disturbStartMinute = useSettingsStore((state) => state.disturbStartMinute);
+  const clock24h = useSettingsStore((state) => state.clock24h);
+  const disturbEndMinute = useSettingsStore((state) => state.disturbEndMinute);
+  const sedentaryDuration = useSettingsStore((state) => state.sedentaryDuration);
+  const sedentaryOpen = useSettingsStore((state) => state.sedentaryOpen);
+  const sedentaryStartMinute = useSettingsStore((state) => state.sedentaryStartMinute);
+  const sedentaryEndMinute = useSettingsStore((state) => state.sedentaryEndMinute);
+  const units = useSettingsStore((state) => state.units);
+  const fahrenheit = useSettingsStore((state) => state.fahrenheit);
+  const update = useSettingsStore((state) => state.update);
+  const [field, setField] = useState<TimeField>("disturbStartMinute");
+  const editedMinute = useSettingsStore((state) => state[field]);
+  const [editing, setEditing] = useState(false);
+  const edit = (next: TimeField) => {
+    setField(next);
+    setEditing(true);
+  };
   return (
     <Screen title="Display and controls" back>
       <ConnectionBanner offlineNote={CHANGES_WAIT} />
@@ -108,15 +126,15 @@ export function Display() {
         <SwitchRow
           title="Raise to wake"
           subtitle="Lift your wrist to turn the screen on"
-          value={s.handBrightScreen}
-          onChange={(handBrightScreen) => s.update({ handBrightScreen })}
+          value={handBrightScreen}
+          onChange={(handBrightScreen) => update({ handBrightScreen })}
         />
         <View style={{ paddingVertical: space.sm }}>
           <Labeled label="Screen on time">
             <SegmentedControl
               options={SCREEN_OPTIONS}
-              value={String(s.offScreenTime)}
-              onChange={(value) => s.update({ offScreenTime: Number(value) })}
+              value={String(offScreenTime)}
+              onChange={(value) => update({ offScreenTime: Number(value) })}
             />
           </Labeled>
         </View>
@@ -125,20 +143,20 @@ export function Display() {
         <SwitchRow
           title="Scheduled"
           subtitle="No vibration or alerts during these hours"
-          value={s.disturbOpen}
-          onChange={(disturbOpen) => s.update({ disturbOpen })}
+          value={disturbOpen}
+          onChange={(disturbOpen) => update({ disturbOpen })}
         />
-        {s.disturbOpen && (
+        {disturbOpen && (
           <>
             <ListRow
               title="From"
-              value={minuteText(s.disturbStartMinute, s.clock24h)}
-              onPress={() => setEditing("disturbStartMinute")}
+              value={minuteText(disturbStartMinute, clock24h)}
+              onPress={() => edit("disturbStartMinute")}
             />
             <ListRow
               title="Until"
-              value={minuteText(s.disturbEndMinute, s.clock24h)}
-              onPress={() => setEditing("disturbEndMinute")}
+              value={minuteText(disturbEndMinute, clock24h)}
+              onPress={() => edit("disturbEndMinute")}
             />
           </>
         )}
@@ -146,21 +164,21 @@ export function Display() {
       <Section title="Sedentary reminder">
         <SwitchRow
           title="Remind me to move"
-          subtitle={`After ${s.sedentaryDuration} minutes of sitting`}
-          value={s.sedentaryOpen}
-          onChange={(sedentaryOpen) => s.update({ sedentaryOpen })}
+          subtitle={`After ${sedentaryDuration} minutes of sitting`}
+          value={sedentaryOpen}
+          onChange={(sedentaryOpen) => update({ sedentaryOpen })}
         />
-        {s.sedentaryOpen && (
+        {sedentaryOpen && (
           <>
             <ListRow
               title="From"
-              value={minuteText(s.sedentaryStartMinute, s.clock24h)}
-              onPress={() => setEditing("sedentaryStartMinute")}
+              value={minuteText(sedentaryStartMinute, clock24h)}
+              onPress={() => edit("sedentaryStartMinute")}
             />
             <ListRow
               title="Until"
-              value={minuteText(s.sedentaryEndMinute, s.clock24h)}
-              onPress={() => setEditing("sedentaryEndMinute")}
+              value={minuteText(sedentaryEndMinute, clock24h)}
+              onPress={() => edit("sedentaryEndMinute")}
             />
           </>
         )}
@@ -171,42 +189,41 @@ export function Display() {
           <Labeled label="Units">
             <SegmentedControl
               options={UNIT_OPTIONS}
-              value={s.units}
-              onChange={(units) => s.update({ units })}
+              value={units}
+              onChange={(units) => update({ units })}
             />
           </Labeled>
           <Labeled label="Temperature">
             <SegmentedControl
               options={TEMPERATURE_OPTIONS}
-              value={s.fahrenheit ? "f" : "c"}
-              onChange={(value) => s.update({ fahrenheit: value === "f" })}
+              value={fahrenheit ? "f" : "c"}
+              onChange={(value) => update({ fahrenheit: value === "f" })}
             />
           </Labeled>
           <Labeled label="Time format">
             <SegmentedControl
               options={HOUR_OPTIONS}
-              value={s.clock24h ? "24" : "12"}
-              onChange={(value) => s.update({ clock24h: value === "24" })}
+              value={clock24h ? "24" : "12"}
+              onChange={(value) => update({ clock24h: value === "24" })}
             />
           </Labeled>
         </View>
       </Section>
       <TimeSheet
-        visible={editing !== null}
-        title={editing ? TIME_TITLES[editing] : ""}
-        minute={editing ? s[editing] : 0}
-        onClose={() => setEditing(null)}
+        visible={editing}
+        title={TIME_TITLES[field]}
+        minute={editedMinute}
+        onClose={() => setEditing(false)}
         onSave={(minute) => {
-          if (!editing) return;
           const pair =
-            editing === "sedentaryStartMinute"
-              ? s.sedentaryEndMinute
-              : editing === "sedentaryEndMinute"
-                ? s.sedentaryStartMinute
+            field === "sedentaryStartMinute"
+              ? sedentaryEndMinute
+              : field === "sedentaryEndMinute"
+                ? sedentaryStartMinute
                 : null;
           // 00:00 to 00:00 is what an unset schedule looks like to the watch.
           if (minute === 0 && pair === 0) toast("Choose a start and end time");
-          else s.update({ [editing]: minute });
+          else update({ [field]: minute });
         }}
       />
     </Screen>

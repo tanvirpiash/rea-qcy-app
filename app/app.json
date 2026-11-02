@@ -2,13 +2,14 @@
   "expo": {
     "name": "QCY",
     "slug": "qcy-app",
-    "version": "1.0.0",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "qcyapp",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#0B0D10",
+    "backgroundColor": "#F5F5F2",
     "android": {
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#0B0D10",
         "backgroundImage": "./assets/images/android-icon-background.png",
@@ -28,7 +29,8 @@
         "android.permission.RECORD_AUDIO",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.WRITE_CONTACTS"
-      ]
+      ],
+      "versionCode": 4
     },
     "plugins": [
       "expo-router",
@@ -45,6 +47,16 @@
         }
       ],
       "expo-sqlite",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "node_modules/@expo-google-fonts/manrope/500Medium/Manrope_500Medium.ttf",
+            "node_modules/@expo-google-fonts/manrope/600SemiBold/Manrope_600SemiBold.ttf",
+            "node_modules/@expo-google-fonts/manrope/700Bold/Manrope_700Bold.ttf"
+          ]
+        }
+      ],
       [
         "expo-build-properties",
         {

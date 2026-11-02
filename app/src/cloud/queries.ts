@@ -25,7 +25,7 @@ import { type FirmwareVerdict, watchFirmwareParam, watchFirmwareVerdict } from "
 import { classifyBudsFirmware } from "./budsFirmware";
 import { type CityResult, cityQueryLength, citySearchUrl, parseCitySearch } from "./geocoding";
 import { cloud, queryClient } from "./instance";
-import { PRODUCTS, type ProductKind } from "../data/products";
+import { PRODUCTS } from "../data/products";
 import type { WeatherBean } from "./weather";
 
 const MINUTE = 60_000;
@@ -34,15 +34,15 @@ const HOUR = 60 * MINUTE;
 const persist = { persist: true } as const;
 
 export const cloudKeys = {
-  watchFirmware: (version: string) => ["firmware", "watch", version] as const,
+  watchFirmware: (version: string, deviceName: string) =>
+    ["firmware", "watch", version, deviceName] as const,
   budsFirmware: (version: string) => ["firmware", "buds", version] as const,
-  weather: (lat: number, lon: number) => ["weather", lat, lon] as const,
+  weather: (lat: number, lon: number, source: 1 | 2) => ["weather", lat, lon, source] as const,
   citySearch: (term: string) => ["geocoding", term] as const,
   dialStyles: ["dials", "styles"] as const,
   dialSections: ["dials", "sections"] as const,
   dialList: (styleType: number) => ["dials", "list", styleType] as const,
   controlPanel: (version: string) => ["panel", version] as const,
-  productList: ["products", "list"] as const,
 };
 
 // ---- Firmware: display only, the app never flashes ----
@@ -63,7 +63,7 @@ export interface BudsFirmwareStatus extends FirmwareStatus {
 
 export const watchFirmwareQuery = (current: string, deviceName: string) =>
   queryOptions({
-    queryKey: cloudKeys.watchFirmware(current),
+    queryKey: cloudKeys.watchFirmware(current, deviceName),
     enabled: current !== "",
     staleTime: 6 * HOUR,
     meta: persist,
@@ -123,7 +123,7 @@ export const weatherQuery = (latitude: number, longitude: number, source: 1 | 2 
   const lat = coarse(latitude);
   const lon = coarse(longitude);
   return queryOptions({
-    queryKey: cloudKeys.weather(lat, lon),
+    queryKey: cloudKeys.weather(lat, lon, source),
     staleTime: 30 * MINUTE,
     meta: persist,
     queryFn: ({ signal }) =>
@@ -300,7 +300,9 @@ const dialFiles: DialFileStore = {
     const file = cacheFile(name);
     if (file.exists) file.delete();
   },
-  promote: (from, to) => cacheFile(from).move(cacheFile(to)),
+  promote: async (from, to) => {
+    await cacheFile(from).move(cacheFile(to));
+  },
   download: async (url, to, signal) => {
     await File.downloadFileAsync(url, cacheFile(to), { idempotent: true, signal });
   },
@@ -350,34 +352,6 @@ export async function fetchControlPanel(firmwareVersion: string): Promise<PanelM
     .fetchQuery(controlPanelQuery(firmwareVersion))
     .catch(() => bundledPanel as unknown);
   return parsePanel(raw);
-}
-
-// ---- Product data ----
-
-/**
- * The live list is a password-protected ZIP. The two entries we need are bundled, so this only
- * reports the list URL: a new URL means a newer product list exists than the capture.
- */
-export const productListQuery = () =>
-  queryOptions({
-    queryKey: cloudKeys.productList,
-    staleTime: 24 * HOUR,
-    meta: persist,
-    queryFn: async ({ signal }) =>
-      (
-        await cloud.data<{ product?: string }>({
-          host: "watch",
-          path: "product/findProductList",
-          json: {},
-          signal,
-        })
-      )?.product ?? null,
-  });
-
-/** Bundled, works offline. `listUrl` is informational. */
-export function useProduct<K extends ProductKind>(kind: K) {
-  const { data: listUrl = null } = useQuery(productListQuery());
-  return { product: PRODUCTS[kind], listUrl };
 }
 
 export const fetchWeather = (latitude: number, longitude: number, force: boolean) =>

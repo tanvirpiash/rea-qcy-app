@@ -31,6 +31,7 @@ import {
   type StepRow,
   stressDay,
   stressLevel,
+  type VitalSummary,
 } from "@/health";
 
 import {
@@ -158,11 +159,11 @@ const num = (n: number): string => Math.round(n).toLocaleString("en-US");
 
 // ---- Steps and calories ----
 
-export interface ActivityInput {
-  rows: StepRow[];
+/** Minute rows for a day, one row per day for a week or month. */
+export type ActivityInput = ({ rows: StepRow[] } | { days: DayActivity[] }) & {
   /** Today's totals from the watch, which beat a sum of partly synced minutes. */
   todayTotal: ActivityTotals | null;
-}
+};
 
 /** The watch summary replaces today's sum only when ahead of it. */
 function withTodayTotal(
@@ -178,8 +179,9 @@ function activityView(which: "steps" | "calories", input: ActivityInput, ctx: Vi
   const { kind, period, today, units, clock24h } = ctx;
   const pick = (t: ActivityTotals) => (which === "steps" ? t.steps : t.calories);
   const unit = which === "steps" ? "steps" : "kcal";
+  const rows = "rows" in input ? input.rows : [];
   const days = withTodayTotal(
-    dailyActivitySeries(input.rows, period.from, period.to),
+    "rows" in input ? dailyActivitySeries(input.rows, period.from, period.to) : input.days,
     today,
     input.todayTotal,
   );
@@ -202,7 +204,7 @@ function activityView(which: "steps" | "calories", input: ActivityInput, ctx: Vi
   let data: BarDatum[];
   let readings: (Reading | null)[];
   if (kind === "day") {
-    const hours = hourBuckets(input.rows.filter((r) => r.calendar === period.from));
+    const hours = hourBuckets(rows.filter((r) => r.calendar === period.from));
     data = hours.map((h) => ({
       label: hourLabel(h.hour, clock24h),
       title: `${hourLabel(h.hour, clock24h)}:00`,
@@ -258,11 +260,13 @@ function vitalDayLine(
   spec: VitalSpec,
   clock24h: boolean,
 ): { chart: ChartSpec; readings: (Reading | null)[] } {
-  const data: LinePoint[] = samples.map((s) => ({
-    x: s.minute,
-    y: s.value,
-    label: clockLabel(s.minute, clock24h),
-  }));
+  // Samples come in time order. The hour repeated when clocks go back must not run the line
+  // backwards, and `minute` stays right after a time zone change, where `time` would not.
+  let x = 0;
+  const data: LinePoint[] = samples.map((s) => {
+    x = Math.max(x, s.minute);
+    return { x, y: s.value, label: clockLabel(s.minute, clock24h) };
+  });
   return {
     chart: {
       type: "line",
@@ -323,18 +327,26 @@ function vitalSeries(
   };
 }
 
+/** Raw samples for a day, a summary from SQL for a week or month. */
+export type VitalSource<S> = S[] | VitalSummary;
+
+const samplesInPeriod = <S extends { calendar: Calendar }>(samples: S[], period: DateRange): S[] =>
+  samples.filter((s) => s.calendar >= period.from && s.calendar <= period.to);
+
 function vitalView(
-  samples: { calendar: Calendar; minute: number; value: number }[],
+  source: VitalSource<{ calendar: Calendar; minute: number; value: number }>,
   spec: VitalSpec,
   ctx: ViewContext,
 ): MetricView {
   const { kind, period, clock24h } = ctx;
-  const inPeriod = samples.filter((s) => s.calendar >= period.from && s.calendar <= period.to);
-  const days = dailyRangeSeries(inPeriod, period.from, period.to);
+  const inPeriod = Array.isArray(source) ? samplesInPeriod(source, period) : [];
+  const days = Array.isArray(source)
+    ? dailyRangeSeries(inPeriod, period.from, period.to)
+    : source.days;
   const summary = rangeSummary(days);
   const { chart, readings } =
     kind === "day" ? vitalDayLine(inPeriod, spec, clock24h) : vitalSeries(days, spec, kind);
-  const empty = inPeriod.length === 0;
+  const empty = days.every((d) => d.count === 0);
   const stats: Stat[] = empty
     ? []
     : [
@@ -380,9 +392,11 @@ const HEART_STATE_LABEL = {
   limit: "Limit",
 } as const;
 
-export function heartView(samples: HeartRateSample[], ctx: ViewContext): MetricView {
+export function heartView(source: VitalSource<HeartRateSample>, ctx: ViewContext): MetricView {
   const view = vitalView(
-    samples.map((s) => ({ calendar: s.calendar, minute: s.minute, value: s.rate })),
+    Array.isArray(source)
+      ? source.map((s) => ({ calendar: s.calendar, minute: s.minute, value: s.rate }))
+      : source,
     {
       unit: "bpm",
       series: "range",
@@ -395,10 +409,12 @@ export function heartView(samples: HeartRateSample[], ctx: ViewContext): MetricV
     ctx,
   );
   if (view.empty) return view;
-  const rates = samples
-    .filter((s) => s.calendar >= ctx.period.from && s.calendar <= ctx.period.to)
-    .map((s) => s.rate);
-  const { bands } = heartRateDay(rates, ctx.maxHeartRate);
+  const bands = Array.isArray(source)
+    ? heartRateDay(
+        samplesInPeriod(source, ctx.period).map((s) => s.rate),
+        ctx.maxHeartRate,
+      ).bands
+    : source.bands;
   return {
     ...view,
     sharesTitle: "Time in each band",
@@ -413,8 +429,8 @@ export function heartView(samples: HeartRateSample[], ctx: ViewContext): MetricV
 /** Fixed axis: the watch reports 70s and up, and a stable scale keeps days comparable. */
 const SPO2_DOMAIN: Domain = { min: 70, max: 100 };
 
-export const spo2View = (samples: ValueSample[], ctx: ViewContext): MetricView =>
-  vitalView(samples, { unit: "%", series: "mean", domain: SPO2_DOMAIN, hint: () => "" }, ctx);
+export const spo2View = (source: VitalSource<ValueSample>, ctx: ViewContext): MetricView =>
+  vitalView(source, { unit: "%", series: "mean", domain: SPO2_DOMAIN, hint: () => "" }, ctx);
 
 export const STRESS_BANDS = ["Relaxed", "Mild", "Medium", "High"] as const;
 
@@ -422,9 +438,9 @@ const STRESS_LABEL = { easy: "Relaxed", normal: "Mild", medium: "Medium", high: 
 
 const STRESS_DOMAIN: Domain = { min: 0, max: 100 };
 
-export function stressView(samples: ValueSample[], ctx: ViewContext): MetricView {
+export function stressView(source: VitalSource<ValueSample>, ctx: ViewContext): MetricView {
   const view = vitalView(
-    samples,
+    source,
     {
       unit: "",
       series: "range",
@@ -434,13 +450,13 @@ export function stressView(samples: ValueSample[], ctx: ViewContext): MetricView
     ctx,
   );
   if (view.empty) return view;
-  const values = samples
-    .filter((s) => s.calendar >= ctx.period.from && s.calendar <= ctx.period.to)
-    .map((s) => s.value);
+  const bands = Array.isArray(source)
+    ? stressDay(samplesInPeriod(source, ctx.period).map((s) => s.value)).bands
+    : source.bands;
   return {
     ...view,
     sharesTitle: "Time at each level",
-    shares: stressDay(values).bands.map((percent, i) => ({
+    shares: bands.map((percent, i) => ({
       label: STRESS_BANDS[i]!,
       percent,
       emphasis: i / 3,
@@ -659,8 +675,8 @@ export const sleepView = (
 
 export type MetricData =
   | { metric: "steps" | "calories"; input: ActivityInput }
-  | { metric: "heart"; samples: HeartRateSample[] }
-  | { metric: "spo2" | "stress"; samples: ValueSample[] }
+  | { metric: "heart"; source: VitalSource<HeartRateSample> }
+  | { metric: "spo2" | "stress"; source: VitalSource<ValueSample> }
   | { metric: "sleep"; sessions: SleepSessionRow[] };
 
 export function buildMetricView(
@@ -674,11 +690,11 @@ export function buildMetricView(
     case "calories":
       return caloriesView(data.input, ctx);
     case "heart":
-      return heartView(data.samples, ctx);
+      return heartView(data.source, ctx);
     case "spo2":
-      return spo2View(data.samples, ctx);
+      return spo2View(data.source, ctx);
     case "stress":
-      return stressView(data.samples, ctx);
+      return stressView(data.source, ctx);
     case "sleep":
       return sleepView(data.sessions, ctx, colors);
   }

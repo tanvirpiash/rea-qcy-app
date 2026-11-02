@@ -15,7 +15,6 @@ import android.provider.Settings
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import android.util.Base64
-import androidx.core.view.WindowCompat
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
@@ -169,15 +168,6 @@ class QcyNativeModule : Module() {
       context.getSystemService(UiModeManager::class.java).setApplicationNightMode(nightMode)
     }
 
-    AsyncFunction("setNavigationBarLight") { light: Boolean ->
-      appContext.currentActivity?.let { activity ->
-        activity.runOnUiThread {
-          WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-            .isAppearanceLightNavigationBars = light
-        }
-      }
-    }
-
     // App lock
 
     Function("getAppLock") {
@@ -197,18 +187,10 @@ class QcyNativeModule : Module() {
       SystemClock.elapsedRealtime().toDouble()
     }
 
-    AsyncFunction("openSecuritySettings") {
-      launch(Intent(Settings.ACTION_SECURITY_SETTINGS))
-    }
-
     // Notification listener
 
     Function("isNotificationListenerEnabled") {
       QcyNotificationListener.isEnabled(context)
-    }
-
-    AsyncFunction("openNotificationListenerSettings") {
-      launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }
 
     AsyncFunction("openAppDetailsSettings") {
@@ -345,10 +327,6 @@ class QcyNativeModule : Module() {
 
     AsyncFunction("cancelClassicDiscovery") {
       ClassicBluetooth.cancelDiscovery(context)
-    }
-
-    AsyncFunction("openBluetoothSettings") {
-      launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
     }
 
     // Battery

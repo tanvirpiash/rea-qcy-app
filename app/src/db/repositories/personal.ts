@@ -1,4 +1,5 @@
 import type { Db } from "../types";
+import type { TableExtent } from "./health";
 
 export interface MenstrualCycleRow {
   /** Last period start, yyyyMMdd. */
@@ -13,7 +14,6 @@ export interface MenstrualCycleRow {
 export interface WeightRecord {
   calendar: string;
   weightKg: number;
-  bmi: number | null;
 }
 
 export interface CustomDial {
@@ -95,19 +95,29 @@ export class WeightRepository {
     const rows = await this.db.getAllAsync<{
       calendar: string;
       weight_kg: number;
-      bmi: number | null;
     }>("SELECT * FROM weight_records WHERE calendar >= ? AND calendar <= ? ORDER BY calendar", [
       from,
       to,
     ]);
-    return rows.map((r) => ({ calendar: r.calendar, weightKg: r.weight_kg, bmi: r.bmi }));
+    return rows.map((r) => ({ calendar: r.calendar, weightKg: r.weight_kg }));
   }
+
+  /** BMI is not stored: it depends on the height, so it is worked out when shown. */
 
   async save(r: WeightRecord): Promise<void> {
     await this.db.runAsync(
-      "INSERT OR REPLACE INTO weight_records (calendar, weight_kg, bmi) VALUES (?, ?, ?)",
-      [r.calendar, r.weightKg, r.bmi],
+      "INSERT OR REPLACE INTO weight_records (calendar, weight_kg) VALUES (?, ?)",
+      [r.calendar, r.weightKg],
     );
+  }
+
+  async extent(from: string, to: string): Promise<TableExtent> {
+    const row = await this.db.getFirstAsync<TableExtent>(
+      `SELECT COUNT(*) AS count, MIN(calendar) AS first FROM weight_records
+       WHERE calendar >= ? AND calendar <= ?`,
+      [from, to],
+    );
+    return row ?? { count: 0, first: null };
   }
 }
 

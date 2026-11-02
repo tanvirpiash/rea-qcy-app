@@ -14,6 +14,7 @@ import {
   SwitchRow,
   Text,
   toast,
+  toastOnFailure,
   Section,
   SectionTitle,
 } from "@/components";
@@ -67,10 +68,10 @@ function ColorSheet({
               key={color.name}
               accessibilityRole="radio"
               accessibilityLabel={colorName(color.name)}
-              accessibilityState={{ selected: index === selected }}
+              accessibilityState={{ checked: index === selected }}
               onPress={() => {
                 haptic.select();
-                void setProductColor(index);
+                toastOnFailure(setProductColor(index), "Could not save the colour");
                 onClose();
               }}
               style={{

@@ -11,7 +11,7 @@ function store(download: (signal: AbortSignal, sink: Map<string, Uint8Array>) =>
       removed.push(name);
       files.delete(name);
     },
-    promote: (from, to) => {
+    promote: async (from, to) => {
       files.set(to, files.get(from)!);
       files.delete(from);
     },
@@ -27,6 +27,13 @@ describe("fetchDialFile", () => {
     const { box, files } = store(async (_s, sink) => void sink.set("part", FILE));
     expect(await fetchDialFile(box, "final", "part", "u", 1000)).toEqual(FILE);
     expect([...files.keys()]).toEqual(["final"]);
+  });
+
+  test("a failed move is the download's failure, and leaves no part file", async () => {
+    const { box, files } = store(async (_s, sink) => void sink.set("part", FILE));
+    box.promote = () => Promise.reject(new Error("disk full"));
+    await expect(fetchDialFile(box, "final", "part", "u", 1000)).rejects.toThrow("disk full");
+    expect(files.size).toBe(0);
   });
 
   test("a finished file is not downloaded twice", async () => {

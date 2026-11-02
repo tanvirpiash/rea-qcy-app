@@ -8,6 +8,7 @@ import {
   type LocalTime,
   HealthRepository,
   type Repositories,
+  type SleepSessionRow,
 } from "../repositories";
 import { serialTransactions } from "../serial";
 import type { Db, SqlParam } from "../types";
@@ -156,6 +157,139 @@ describe("health", () => {
     expect(stored?.isNap).toBe(false);
   });
 
+  const session = (start: number, end: number): SleepSessionRow => ({
+    start,
+    end,
+    calendar: "20260101",
+    totalMinutes: Math.round((end - start) / 60),
+    deepMinutes: 0,
+    lightMinutes: 0,
+    remMinutes: 0,
+    awakeMinutes: 0,
+    awakeCount: 0,
+    isNap: false,
+    stages: [{ type: 1, start, end }],
+  });
+  const stored = async () =>
+    (await health.sleep("20260101", "20260101", { includeNaps: true })).map((s) => [
+      s.start,
+      s.end,
+      s.stages.length,
+    ]);
+
+  test("a night whose start moved replaces the old row and its stages", async () => {
+    await health.saveSleep([session(JAN1 + 600, JAN1 + 28800)]);
+    await health.saveSleep([session(JAN1, JAN1 + 28800)]);
+    expect(await stored()).toEqual([[JAN1, JAN1 + 28800, 1]]);
+    const orphans = await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM sleep_stages");
+    expect(orphans?.n).toBe(1);
+  });
+
+  test("two sessions that merged in a later sync leave no stale row", async () => {
+    await health.saveSleep([session(JAN1, JAN1 + 3600), session(JAN1 + 7200, JAN1 + 14400)]);
+    await health.saveSleep([session(JAN1, JAN1 + 14400)]);
+    expect(await stored()).toEqual([[JAN1, JAN1 + 14400, 1]]);
+  });
+
+  test("one session split in a later sync replaces the merged row", async () => {
+    await health.saveSleep([session(JAN1, JAN1 + 14400)]);
+    await health.saveSleep([session(JAN1, JAN1 + 3600), session(JAN1 + 7200, JAN1 + 14400)]);
+    expect(await stored()).toEqual([
+      [JAN1, JAN1 + 3600, 1],
+      [JAN1 + 7200, JAN1 + 14400, 1],
+    ]);
+  });
+
+  test("sessions that only touch both stay, a night split at 20:00 is two", async () => {
+    await health.saveSleep([session(JAN1, JAN1 + 3600)]);
+    await health.saveSleep([session(JAN1 + 3600, JAN1 + 7200)]);
+    expect(await stored()).toHaveLength(2);
+  });
+
+  test("a zero length row left inside a night is removed with it", async () => {
+    await health.saveSleep([session(JAN1 + 100, JAN1 + 100)]);
+    await health.saveSleep([session(JAN1 + 100, JAN1 + 3600)]);
+    expect(await stored()).toEqual([[JAN1 + 100, JAN1 + 3600, 1]]);
+  });
+
+  test("a session and its stages read in one statement, stages in order", async () => {
+    const statements: string[] = [];
+    const counted: Db = {
+      ...db,
+      getAllAsync: <T>(sql: string, params?: SqlParam[]) => {
+        statements.push(sql);
+        return db.getAllAsync<T>(sql, params);
+      },
+    };
+    const night = session(JAN1, JAN1 + 7200);
+    await health.saveSleep([
+      {
+        ...night,
+        stages: [
+          { type: 2, start: JAN1 + 3600, end: JAN1 + 7200 },
+          { type: 1, start: JAN1, end: JAN1 + 3600 },
+        ],
+      },
+      { ...session(JAN1 + 10000, JAN1 + 11000), stages: [] },
+    ]);
+    const rows = await new HealthRepository(counted, utc).sleep("20260101", "20260101");
+    expect(statements).toHaveLength(1);
+    expect(rows.map((r) => r.stages.map((s) => s.type))).toEqual([[1, 2], []]);
+  });
+
+  test("more rows than one statement carries all land, and repeats keep the last", async () => {
+    const rows = Array.from({ length: 250 }, (_, i) => ({ time: JAN1 + i * 60, rate: 60 }));
+    await health.saveHeartRates([...rows, { time: JAN1, rate: 99 }]);
+    const saved = await health.heartRates("20260101", "20260101");
+    expect(saved).toHaveLength(250);
+    expect(saved[0]!.rate).toBe(99);
+  });
+
+  test("a large save takes few statements", async () => {
+    const statements: string[] = [];
+    const counted: Db = {
+      ...db,
+      withTransactionAsync: (work) =>
+        db.withTransactionAsync((tx) =>
+          work({
+            ...tx,
+            runAsync: (sql, params) => {
+              statements.push(sql);
+              return tx.runAsync(sql, params);
+            },
+          }),
+        ),
+    };
+    const rows = Array.from({ length: 1000 }, (_, i) => ({ time: JAN1 + i * 60, rate: 60 }));
+    await new HealthRepository(counted, utc).saveHeartRates(rows);
+    expect(statements).toHaveLength(10);
+  });
+
+  test("an empty save opens no transaction", async () => {
+    let opened = 0;
+    const counted: Db = {
+      ...db,
+      withTransactionAsync: (work) => {
+        opened += 1;
+        return db.withTransactionAsync(work);
+      },
+    };
+    const repo = new HealthRepository(counted, utc);
+    await repo.saveSteps([]);
+    await repo.saveHeartRates([{ time: 1, rate: 0 }]);
+    await repo.saveStress([]);
+    await repo.saveSleep([]);
+    expect(opened).toBe(0);
+  });
+
+  test("since reads only the recent rows", async () => {
+    await health.saveStress([
+      { time: 100, value: 10 },
+      { time: 200, value: 20 },
+    ]);
+    expect((await health.stressSince(200)).map((s) => s.value)).toEqual([20]);
+  });
+
   test("naps are left out unless asked for", async () => {
     const nap = {
       start: JAN1,
@@ -209,6 +343,44 @@ test("quick replies seed once", async () => {
   expect((await repos.quickReplies.list()).map((r) => r.text)).toEqual(["a", "b"]);
 });
 
+test("a quick reply list the user emptied stays empty", async () => {
+  await repos.quickReplies.seedIfEmpty(["a"]);
+  await repos.quickReplies.replaceAll([]);
+  await repos.quickReplies.seedIfEmpty(["a"]);
+  expect(await repos.quickReplies.list()).toEqual([]);
+});
+
+describe("contact lists change in one step", () => {
+  test("replacing the emergency contact swaps it and leaves favorites", async () => {
+    await repos.contacts.add("emergency", "Old", "1");
+    await repos.contacts.add("favorite", "Fav", "2");
+    await repos.contacts.replaceList("emergency", [{ name: "New", phone: "3" }]);
+    expect((await repos.contacts.list("emergency")).map((c) => c.name)).toEqual(["New"]);
+    expect(await repos.contacts.list("favorite")).toHaveLength(1);
+  });
+
+  test("a failed replace keeps the old contact", async () => {
+    await repos.contacts.add("emergency", "Old", "1");
+    const bad = [{ name: null as unknown as string, phone: "3" }];
+    await expect(repos.contacts.replaceList("emergency", bad)).rejects.toThrow();
+    expect((await repos.contacts.list("emergency")).map((c) => c.name)).toEqual(["Old"]);
+  });
+
+  test("addMany lands whole or not at all", async () => {
+    await repos.contacts.addMany("favorite", [
+      { name: "A", phone: "1" },
+      { name: "B", phone: "2" },
+    ]);
+    expect(await repos.contacts.list("favorite")).toHaveLength(2);
+    const bad = [
+      { name: "C", phone: "3" },
+      { name: null as unknown as string, phone: "4" },
+    ];
+    await expect(repos.contacts.addMany("favorite", bad)).rejects.toThrow();
+    expect(await repos.contacts.list("favorite")).toHaveLength(2);
+  });
+});
+
 test("settings round trip json", async () => {
   await repos.settings.set("x", { a: 1 });
   expect(await repos.settings.get<{ a: number }>("x")).toEqual({ a: 1 });
@@ -223,8 +395,14 @@ test("menstrual, weight, location", async () => {
     reminder: true,
   });
   expect(await repos.menstrual.get()).toMatchObject({ cycleDays: 28, reminder: true });
-  await repos.weight.save({ calendar: "20260101", weightKg: 60, bmi: 20 });
-  expect(await repos.weight.list("20260101", "20260101")).toHaveLength(1);
+  await repos.weight.save({ calendar: "20260101", weightKg: 60 });
+  expect(await repos.weight.list("20260101", "20260101")).toEqual([
+    { calendar: "20260101", weightKg: 60 },
+  ]);
+  expect(await repos.weight.extent("20260101", "20260131")).toEqual({
+    count: 1,
+    first: "20260101",
+  });
 });
 
 describe("concurrency and re-sync", () => {
@@ -263,8 +441,8 @@ describe("concurrency and re-sync", () => {
         throw new Error("no");
       }),
     ).rejects.toThrow("no");
-    await db.withTransactionAsync(async () => {
-      await db.runAsync("DELETE FROM alarms WHERE 1");
+    await db.withTransactionAsync(async (tx) => {
+      await tx.runAsync("DELETE FROM alarms WHERE 1");
     });
   });
 
@@ -314,7 +492,7 @@ describe("concurrency and re-sync", () => {
   test("clearing history reaches every table, in a form the change listener sees", async () => {
     const raw = await createTestDb();
     const statements: string[] = [];
-    const db = {
+    const logged = {
       ...raw,
       execAsync: (sql: string) => {
         statements.push(sql);
@@ -325,11 +503,16 @@ describe("concurrency and re-sync", () => {
         return raw.runAsync(sql, params);
       },
     };
+    const db: Db = {
+      ...logged,
+      withTransactionAsync: (work) => raw.withTransactionAsync(() => work(logged)),
+    };
     const health = new HealthRepository(db, utc);
     await health.saveHeartRates([{ time: 1, rate: 70 }]);
     statements.length = 0;
     await health.clearAll();
     expect(await health.latestHeartRate()).toBeNull();
+    expect(statements.length).toBeGreaterThan(0);
     // SQLite's truncate optimisation skips the update hook for a DELETE with no WHERE.
     for (const sql of statements.join(";").split(";")) {
       if (/DELETE/i.test(sql)) expect(sql).toMatch(/WHERE/i);

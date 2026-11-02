@@ -18,7 +18,7 @@ import { canGoForward, periodLabel, periodOf, shiftAnchor } from "../period";
 const today = "20261102";
 const ctx = (kind: ViewContext["kind"], anchor = today): ViewContext => ({
   kind,
-  period: periodOf(kind, anchor),
+  period: periodOf(kind, anchor, 6),
   today,
   units: "metric",
   clock24h: true,
@@ -120,6 +120,17 @@ describe("vitals", () => {
     }
     expect(view.readings[0]).toBeNull();
     expect(view.readings[2]!.value).toBe("70–90");
+  });
+
+  test("the hour repeated when clocks go back never runs the line backwards", () => {
+    const view = heartView(
+      [hr(today, 90, 70), hr(today, 119, 71), hr(today, 60, 72), hr(today, 150, 73)],
+      ctx("day"),
+    );
+    expect(view.chart.type === "line" && view.chart.data.map((p) => p.x)).toEqual([
+      90, 119, 119, 150,
+    ]);
+    expect(view.chart.type === "line" && view.chart.data[2]!.label).toBe("01:00");
   });
 
   test("no heart samples: empty with no shares or stats", () => {
@@ -238,26 +249,55 @@ describe("period", () => {
   });
 
   test("cannot page into the future, can page into a part-gone week", () => {
-    expect(canGoForward("day", today, today)).toBe(false);
-    expect(canGoForward("day", "20261101", today)).toBe(true);
-    expect(canGoForward("week", today, today)).toBe(false);
-    expect(canGoForward("month", "20261015", today)).toBe(true);
+    expect(canGoForward("day", today, today, 6)).toBe(false);
+    expect(canGoForward("day", "20261101", today, 6)).toBe(true);
+    expect(canGoForward("week", today, today, 6)).toBe(false);
+    expect(canGoForward("month", "20261015", today, 6)).toBe(true);
+  });
+
+  test("a week follows the chosen start", () => {
+    // 2 Nov 2026 is a Monday.
+    expect(periodOf("week", today, 6)).toEqual({ from: "20261031", to: "20261106" });
+    expect(periodOf("week", today, 0)).toEqual({ from: "20261101", to: "20261107" });
+    expect(periodOf("week", today, 1)).toEqual({ from: "20261102", to: "20261108" });
+  });
+
+  test("forward paging opens on the chosen week's first day", () => {
+    // Saturday 7 Nov: a Saturday week has just begun, a Monday week is still running.
+    expect(canGoForward("week", "20261031", "20261107", 6)).toBe(true);
+    expect(canGoForward("week", "20261102", "20261107", 1)).toBe(false);
   });
 
   test("labels", () => {
-    expect(periodLabel("day", today, today)).toBe("Today");
-    expect(periodLabel("week", today, today)).toBe("This week");
-    expect(periodLabel("month", today, today)).toBe("Nov 2026");
+    expect(periodLabel("day", today, today, 6)).toBe("Today");
+    expect(periodLabel("week", today, today, 6)).toBe("This week");
+    expect(periodLabel("month", today, today, 6)).toBe("Nov 2026");
   });
 
   test("weeks page Saturday to Friday", () => {
-    expect(periodOf("week", today)).toEqual({ from: "20261031", to: "20261106" });
-    expect(periodLabel("week", "20261030", today)).toBe("24 Oct – 30 Oct");
+    expect(periodOf("week", today, 6)).toEqual({ from: "20261031", to: "20261106" });
+    expect(periodLabel("week", "20261030", today, 6)).toBe("24 Oct – 30 Oct");
     // The last Friday is last week, the Saturday before today is this week.
-    expect(canGoForward("week", "20261030", today)).toBe(true);
-    expect(canGoForward("week", "20261031", today)).toBe(false);
-    expect(periodLabel("week", "20261031", today)).toBe("This week");
+    expect(canGoForward("week", "20261030", today, 6)).toBe(true);
+    expect(canGoForward("week", "20261031", today, 6)).toBe(false);
+    expect(periodLabel("week", "20261031", today, 6)).toBe("This week");
     expect(shiftAnchor("week", "20261031", -1)).toBe("20261024");
+  });
+
+  test("the same day pages with the chosen start", () => {
+    // Today is Monday 2 Nov 2026.
+    expect(periodOf("week", today, 0)).toEqual({ from: "20261101", to: "20261107" });
+    expect(periodOf("week", today, 1)).toEqual({ from: "20261102", to: "20261108" });
+    expect(periodLabel("week", "20261101", today, 0)).toBe("This week");
+    expect(periodLabel("week", "20261101", today, 1)).toBe("26 Oct – 1 Nov");
+    expect(canGoForward("week", "20261101", today, 1)).toBe(true);
+    expect(canGoForward("week", "20261102", today, 1)).toBe(false);
+    expect(canGoForward("week", "20261101", today, 0)).toBe(false);
+  });
+
+  test("a day and a month ignore the start", () => {
+    expect(periodOf("day", today, 1)).toEqual(periodOf("day", today, 6));
+    expect(periodOf("month", today, 1)).toEqual(periodOf("month", today, 6));
   });
 
   test("isMetricKey rejects unknown and removed metrics", () => {

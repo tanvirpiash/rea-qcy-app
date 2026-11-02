@@ -1,4 +1,8 @@
-const { AndroidConfig, withAndroidManifest } = require("expo/config-plugins");
+const {
+  AndroidConfig,
+  withAndroidColorsNight,
+  withAndroidManifest,
+} = require("expo/config-plugins");
 
 const PERMISSIONS = [
   "android.permission.FOREGROUND_SERVICE",
@@ -37,6 +41,17 @@ const REMOVED_SDK_23_PERMISSIONS = [
 ];
 
 const PREFIX = "com.local.qcynative.";
+
+// `backgroundColor` in app.json is the light window colour, and nothing splits it by theme. An
+// activity recreated with the process alive shows this frame before React paints.
+const DARK_WINDOW_BACKGROUND = "#0B0D10";
+
+function setDarkWindowBackground(colors) {
+  return AndroidConfig.Colors.assignColorValue(colors, {
+    name: "activityBackground",
+    value: DARK_WINDOW_BACKGROUND,
+  });
+}
 
 function setPermissions(manifest) {
   const managed = new Set([...PERMISSIONS, SCAN_PERMISSION, ...REMOVED_PERMISSIONS]);
@@ -146,7 +161,7 @@ function addComponents(application) {
 }
 
 module.exports = function withQcyNative(config) {
-  return withAndroidManifest(config, (next) => {
+  const withManifest = withAndroidManifest(config, (next) => {
     const androidManifest = next.modResults;
     AndroidConfig.Manifest.ensureToolsAvailable(androidManifest);
     setPermissions(androidManifest.manifest);
@@ -154,4 +169,9 @@ module.exports = function withQcyNative(config) {
     addComponents(AndroidConfig.Manifest.getMainApplicationOrThrow(androidManifest));
     return next;
   });
+  return withAndroidColorsNight(withManifest, (next) => {
+    next.modResults = setDarkWindowBackground(next.modResults);
+    return next;
+  });
 };
+module.exports.setDarkWindowBackground = setDarkWindowBackground;

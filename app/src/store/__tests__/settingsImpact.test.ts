@@ -31,6 +31,17 @@ test("appearance is the app's alone and defaults to system", () => {
   expect(settingsImpact(next, DEFAULT_SETTINGS).watch).toBe(false);
 });
 
+test("the week start is the app's alone and defaults to Saturday", () => {
+  expect(DEFAULT_SETTINGS.weekStart).toBe(6);
+  const next = { ...DEFAULT_SETTINGS, weekStart: 1 as const };
+  expect(settingsImpact(next, DEFAULT_SETTINGS)).toEqual({
+    watch: false,
+    notificationFilter: false,
+    weatherPlace: false,
+    budsReady: false,
+  });
+});
+
 test("a new weather place pushes weather and is not a watch setting", () => {
   const place = { name: "Dhaka", region: "", country: "", latitude: 1, longitude: 2 };
   expect(settingsImpact({ ...DEFAULT_SETTINGS, weatherPlace: place }, DEFAULT_SETTINGS)).toEqual({

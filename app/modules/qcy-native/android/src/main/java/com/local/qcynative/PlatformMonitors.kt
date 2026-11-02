@@ -20,7 +20,8 @@ import java.util.concurrent.Executors
  * Process-lifetime runtime receivers. These senders run as the phone and bluetooth UIDs, not
  * system, so RECEIVER_NOT_EXPORTED would drop them. All these actions are protected broadcasts, so
  * RECEIVER_EXPORTED cannot be spoofed by other apps. Delivery is gated by the permission state at
- * send time, which means permissions granted after registration take effect immediately.
+ * send time, which means permissions granted after registration take effect immediately. The time
+ * broadcasts come from system and are protected too, so they use the same flag as the rest.
  */
 object PlatformMonitors {
   private const val TAG = "QcyPlatformMonitors"
@@ -67,6 +68,14 @@ object PlatformMonitors {
       },
       Context.RECEIVER_EXPORTED
     )
+    app.registerReceiver(
+      timeReceiver,
+      IntentFilter().apply {
+        addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        addAction(Intent.ACTION_TIME_CHANGED)
+      },
+      Context.RECEIVER_EXPORTED
+    )
     QcyMedia.watchVolume(app)
     FindPhone.recover(app)
     FindBuds.watchRoutes(app)
@@ -82,6 +91,8 @@ object PlatformMonitors {
   private val phoneReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
       val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
+      // Before the wait below, which is a delayed handler a sleeping CPU would hold back.
+      QcyForegroundService.holdHandoffLock(context)
       @Suppress("DEPRECATION")
       val reported = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
       val idle = lastCallState == TelephonyManager.EXTRA_STATE_IDLE
@@ -148,6 +159,7 @@ object PlatformMonitors {
       val number = messages.last().displayOriginatingAddress
       val app = context.applicationContext
       val time = System.currentTimeMillis().toDouble()
+      QcyForegroundService.holdHandoffLock(app)
       lookups.execute {
         QcyEvents.emit(
           QcyEvents.SMS,
@@ -208,6 +220,13 @@ object PlatformMonitors {
         BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> emitProfile("a2dp", device, intent)
         BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED -> emitProfile("hfp", device, intent)
       }
+    }
+  }
+
+  /** One change can send both actions, so JS debounces and does not care which arrived. */
+  private val timeReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      QcyEvents.emit(QcyEvents.TIME_CHANGED, emptyMap())
     }
   }
 

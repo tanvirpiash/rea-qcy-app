@@ -39,11 +39,13 @@ function Row({
           backgroundColor: color,
         }}
       />
-      <View>
+      <View style={{ flexShrink: 1 }}>
         <Text variant="label" tone="muted">
           {label}
         </Text>
-        <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.xs }}>
+        <View
+          style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: space.xs }}
+        >
           {empty ? (
             <Text variant="heading" tone="muted">
               {NO_VALUE}

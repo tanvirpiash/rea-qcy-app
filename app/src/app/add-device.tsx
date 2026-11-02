@@ -5,16 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 
 import { budsImages, WATCH_IMAGE } from "@/cloud/products";
-import {
-  Button,
-  Card,
-  ConnectionDot,
-  EmptyState,
-  ErrorScreen,
-  Screen,
-  Text,
-  toast,
-} from "@/components";
+import { Button, Card, ConnectionDot, EmptyState, Screen, Text, toast } from "@/components";
 import { getDeviceManager } from "@/devices";
 import { bindErrorText } from "@/features/devices/bindErrors";
 import { openAppInfo, openBluetooth } from "@/features/me/permissionActions";
@@ -23,10 +14,14 @@ import { useBlePermission } from "@/permissions";
 import { type FoundDevice, useDeviceStore } from "@/store";
 import { space } from "@/theme";
 
-export const ErrorBoundary = ErrorScreen;
-
 /** A scan is a low-latency radio burst: it stops by itself and offers to run again. */
 const SCAN_MS = 45_000;
+
+async function bindDevice(device: FoundDevice) {
+  const manager = await getDeviceManager();
+  if (device.kind === "watch") await manager.bindWatch(device);
+  else await manager.bindBuds(device);
+}
 
 const scan = (run: "startScan" | "stopScan") => {
   getDeviceManager()
@@ -85,17 +80,17 @@ export default function AddDevice() {
     if (bindingNow.current) return;
     bindingNow.current = true;
     setBinding(device);
-    try {
-      const manager = await getDeviceManager();
-      if (device.kind === "watch") await manager.bindWatch(device);
-      else await manager.bindBuds(device);
-      if (!left.current) goBack(router);
-    } catch (error) {
-      toast(bindErrorText(error));
-      if (!left.current) setBinding(null);
-    } finally {
-      bindingNow.current = false;
-    }
+    await bindDevice(device)
+      .then(() => {
+        if (!left.current) goBack(router);
+      })
+      .catch((error: unknown) => {
+        toast(bindErrorText(error));
+        if (!left.current) setBinding(null);
+      })
+      .finally(() => {
+        bindingNow.current = false;
+      });
   };
 
   // A device of a kind that is already bound cannot be bound again.

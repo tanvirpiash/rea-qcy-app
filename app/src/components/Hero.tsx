@@ -17,12 +17,12 @@ import { Dimensions, type StyleProp, View, type ViewStyle } from "react-native";
 import Animated, {
   Easing,
   ReduceMotion,
-  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 
 import { motion } from "../theme";
 import {
@@ -51,7 +51,7 @@ const MEASURE_LIMIT_MS = 48;
 export const HeroRootContext = createContext<RefObject<ViewNode | null> | null>(null);
 
 export interface HeroSource {
-  ref: RefObject<ViewNode | null>;
+  anchor: RefObject<ViewNode | null>;
   hidden: boolean;
   /** Starts the flight when it can and always runs `navigate`, exactly once. */
   fly(content: ReactNode, navigate: () => void): void;
@@ -83,12 +83,12 @@ export function useHeroSource(id: string, layer: HeroLayerName = "root"): HeroSo
       go();
     });
   };
-  return { ref, hidden, fly };
+  return { anchor: ref, hidden, fly };
 }
 
 /** Wraps what flies out on the source screen. */
 export function HeroAnchor({
-  source,
+  source: { anchor, hidden },
   style,
   children,
 }: {
@@ -97,11 +97,7 @@ export function HeroAnchor({
   children: ReactNode;
 }) {
   return (
-    <View
-      ref={source.ref}
-      collapsable={false}
-      style={[style, source.hidden ? { opacity: 0 } : null]}
-    >
+    <View ref={anchor} collapsable={false} style={[style, hidden ? { opacity: 0 } : null]}>
       {children}
     </View>
   );
@@ -164,7 +160,7 @@ function Flying({ flight, to }: { flight: Flight; to: Rect }) {
           reduceMotion: ReduceMotion.System,
         },
         (done) => {
-          if (done) runOnJS(finishFlight)(token);
+          if (done) scheduleOnRN(finishFlight, token);
         },
       ),
     );

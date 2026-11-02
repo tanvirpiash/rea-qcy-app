@@ -1,5 +1,6 @@
 /** One sheet per goal, once a day: `checkTodayGoal` keeps it from repeating. */
 
+import { useIsFocused } from "expo-router";
 import { Trophy } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
@@ -27,6 +28,9 @@ export function GoalReached({ today, day }: { today: ActivityTotals | null; day:
   const calTask = useSettingsStore((s) => s.calTask);
   const distanceTarget = useSettingsStore((s) => s.distanceTarget);
   const [reached, setReached] = useState<GoalMetric | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  // Today stays mounted under every pushed screen, and a sheet would open over whatever is there.
+  const focused = useIsFocused();
   const steps = today?.steps;
   const calories = today?.calories;
   const distance = today?.distance;
@@ -51,6 +55,7 @@ export function GoalReached({ today, day }: { today: ActivityTotals | null; day:
     if (check.reached) {
       haptic.success();
       setReached(check.reached);
+      setWaiting(true);
     }
   }, [
     steps,
@@ -66,13 +71,13 @@ export function GoalReached({ today, day }: { today: ActivityTotals | null; day:
   ]);
 
   return (
-    <Sheet visible={reached !== null} onClose={() => setReached(null)}>
+    <Sheet visible={waiting && focused} onClose={() => setWaiting(false)}>
       <View style={{ alignItems: "center", gap: space.md }}>
         <Trophy size={iconSize.xxl} color={colors.accent} strokeWidth={ICON_STROKE} />
         <Text variant="heading">Goal reached</Text>
         <Text tone="muted">{reached ? TEXT[reached] : ""}</Text>
         <View style={{ alignSelf: "stretch" }}>
-          <Button label="Nice" onPress={() => setReached(null)} />
+          <Button label="Nice" onPress={() => setWaiting(false)} />
         </View>
       </View>
     </Sheet>

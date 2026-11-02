@@ -8,7 +8,7 @@ export interface DialFileStore {
   /** Null when the file does not exist. */
   read(name: string): Promise<Uint8Array | null> | Uint8Array | null;
   remove(name: string): void;
-  promote(from: string, to: string): void;
+  promote(from: string, to: string): Promise<void>;
   download(url: string, to: string, signal: AbortSignal): Promise<void>;
 }
 
@@ -35,7 +35,7 @@ export async function fetchDialFile(
     await store.download(url, partName, controller.signal);
     const bytes = await store.read(partName);
     if (!usable(bytes)) throw new Error("The dial file is damaged");
-    store.promote(partName, name);
+    await store.promote(partName, name);
     return bytes;
   } catch (error) {
     store.remove(partName);
