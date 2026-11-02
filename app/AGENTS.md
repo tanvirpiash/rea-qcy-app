@@ -32,7 +32,7 @@ Run lint, typecheck and tests before declaring any task done.
 
 ## Building
 
-Never build unless the owner explicitly asks. Only one build exists: Android 14+ (`minSdkVersion` 34), `arm64-v8a`, built locally. Gradle needs `JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@17`.
+Never build unless the owner explicitly asks. Build with `bun run build:apk`, which bumps the version and names the APK with it. Only one build exists: Android 14+ (`minSdkVersion` 34), `arm64-v8a`, built locally. Gradle needs `JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@17`.
 
 ## Rules
 

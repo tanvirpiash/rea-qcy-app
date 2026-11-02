@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "assets": "bun scripts/generate-assets.ts",
-    "strings": "bun scripts/generate-strings.ts"
+    "strings": "bun scripts/generate-strings.ts",
+    "build:apk": "bun scripts/build-apk.ts"
   },
   "dependencies": {
     "@expo-google-fonts/manrope": "^0.4.3",
