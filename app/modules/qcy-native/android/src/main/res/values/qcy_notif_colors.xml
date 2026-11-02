@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Design system tokens, light. Resolved by SystemUI, so they follow the shade, not the app. -->
+<resources>
+  <color name="qcy_notif_accent">#4F6B00</color>
+  <color name="qcy_notif_on_accent">#FFFFFF</color>
+  <color name="qcy_notif_heart">#D42A3C</color>
+  <color name="qcy_notif_steps">#0E8F5C</color>
+  <color name="qcy_notif_muted">#5C636D</color>
+  <color name="qcy_notif_offline">#636A75</color>
+  <color name="qcy_notif_waiting">#A87800</color>
+  <color name="qcy_notif_track">#265C636D</color>
+  <color name="qcy_notif_ripple">#335C636D</color>
+</resources>

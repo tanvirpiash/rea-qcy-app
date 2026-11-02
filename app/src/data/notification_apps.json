@@ -1,0 +1,178 @@
+{
+  "apps": [
+    {
+      "appPackage": "default.phonecall",
+      "appName": "Call reminder",
+      "appIcon": "asset:///image/watchapp_phonecall.png",
+      "isNotify": false,
+      "regularString": ""
+    },
+    {
+      "appPackage": "default.sms",
+      "appName": "SMS reminder",
+      "appIcon": "asset:///image/watchapp_sms.png",
+      "isNotify": false,
+      "regularString": ""
+    },
+    {
+      "appPackage": "com.tencent.mm",
+      "appName": "WeChat",
+      "appIcon": "asset:///image/watchapp_weixin.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 2
+    },
+    {
+      "appPackage": "com.tencent.mobileqq",
+      "appName": "QQ",
+      "appIcon": "asset:///image/watchapp_qq.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 1
+    },
+    {
+      "appPackage": "com.facebook.katana",
+      "appName": "Facebook",
+      "appIcon": "asset:///image/watchapp_facebook.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 5
+    },
+    {
+      "appPackage": "com.twitter.android",
+      "appName": "Twitter",
+      "appIcon": "asset:///image/watchapp_twitter.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 6
+    },
+    {
+      "appPackage": "com.whatsapp",
+      "appName": "WhatsApp",
+      "appIcon": "asset:///image/watchapp_whatsapp.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 7
+    },
+    {
+      "appPackage": "com.skype.raider",
+      "appName": "Skype",
+      "appIcon": "asset:///image/watchapp_skype.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 8
+    },
+    {
+      "appPackage": "jp.naver.line.android",
+      "appName": "Line",
+      "appIcon": "asset:///image/watchapp_line.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 11
+    },
+    {
+      "appPackage": "com.linkedin.android",
+      "appName": "LinkedIn",
+      "appIcon": "asset:///image/watchapp_linkedin.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 12
+    },
+    {
+      "appPackage": "com.instagram.android",
+      "appName": "Instagram",
+      "appIcon": "asset:///image/watchapp_instagram.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 13
+    },
+    {
+      "appPackage": "com.viber.voip",
+      "appName": "Viber",
+      "appIcon": "asset:///image/watchapp_viber.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 14
+    },
+    {
+      "appPackage": "com.kakao.talk",
+      "appName": "KakaoTalk",
+      "appIcon": "asset:///image/watchapp_kakaotalk.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 15
+    },
+    {
+      "appPackage": "com.vkontakte.android",
+      "appName": "VKontakte",
+      "appIcon": "asset:///image/watchapp_vkontakte.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 16
+    },
+    {
+      "appPackage": "com.snapchat.android",
+      "appName": "Snapchat",
+      "appIcon": "asset:///image/watchapp_snapchat.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 17
+    },
+    {
+      "appPackage": "com.google.android.gm",
+      "appName": "Gmail",
+      "appIcon": "asset:///image/watchapp_gmail.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 19
+    },
+    {
+      "appPackage": "com.tumblr",
+      "appName": "TumBlr",
+      "appIcon": "asset:///image/watchapp_tumblr.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 21
+    },
+    {
+      "appPackage": "com.pinterest",
+      "appName": "Pinterest",
+      "appIcon": "asset:///image/watchapp_pinterest.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 22
+    },
+    {
+      "appPackage": "com.google.android.youtube",
+      "appName": "YouTube",
+      "appIcon": "asset:///image/watchapp_youtube.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 23
+    },
+    {
+      "appPackage": "org.telegram.messenger",
+      "appName": "Telegram",
+      "appIcon": "asset:///image/watchapp_telegram.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 24
+    },
+    {
+      "appPackage": "com.zing.zalo",
+      "appName": "Zalo",
+      "appIcon": "asset:///image/watchapp_zalo.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 27
+    },
+    {
+      "appPackage": "com.imo.android.imoim",
+      "appName": "Imo",
+      "appIcon": "asset:///image/watchapp_imo.png",
+      "isNotify": true,
+      "regularString": "",
+      "appType": 28
+    }
+  ]
+}

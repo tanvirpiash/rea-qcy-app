@@ -1,0 +1,254 @@
+import { PRODUCTS } from "../data/products";
+
+const d = PRODUCTS.watch;
+
+export const TODAY_CARDS = [
+  "rings",
+  "budsControl",
+  "heart",
+  "sleep",
+  "spo2",
+  "stress",
+  "cycle",
+  "weather",
+] as const;
+
+export type TodayCard = (typeof TODAY_CARDS)[number];
+
+/** A place picked in the city search. The only location the app ever knows. */
+export interface WeatherPlace {
+  name: string;
+  /** First-level region, such as a state. Empty when the search gave none. */
+  region: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+}
+
+/**
+ * App and watch settings, defaults from the real product entry. Change them with
+ * `useSettingsStore().update`: DeviceManager reconciles the watch from this store, on change and
+ * on every new session, so no screen sends a settings command itself.
+ */
+export interface AppSettings {
+  /** Stable decimal id sent to the watch. Never changes once set. */
+  watchUserId: string | null;
+
+  stepTask: number;
+  calTask: number;
+  /** km. */
+  distanceTarget: number;
+  stepTaskSwitch: boolean;
+  calTaskSwitch: boolean;
+  distanceTargetSwitch: boolean;
+
+  units: "metric" | "imperial";
+  clock24h: boolean;
+  fahrenheit: boolean;
+
+  autoRateCheck: boolean;
+  alertHeartRateOn: boolean;
+  maxHeart: number;
+  minHeart: number;
+  oxygenOpen: boolean;
+  oxygenInterval: number;
+  oxygenStartMinute: number;
+  oxygenEndMinute: number;
+  moodPressureOpen: boolean;
+  moodPressureInterval: number;
+  moodPressureStartMinute: number;
+  moodPressureEndMinute: number;
+
+  sedentaryOpen: boolean;
+  sedentaryDuration: number;
+  sedentaryStartMinute: number;
+  sedentaryEndMinute: number;
+
+  disturbOpen: boolean;
+  disturbStartMinute: number;
+  disturbEndMinute: number;
+
+  handBrightScreen: boolean;
+  offScreenTime: number;
+  findPhoneSwitch: boolean;
+  /** Language id the watch reported. Null until read. */
+  watchLanguage: number | null;
+  /** Classic address for Bluetooth calls, from the watch. Unpaired on unbind. */
+  watchClassicMac: string | null;
+
+  /** Master switch for app notifications. */
+  notifyMessageSwitch: boolean;
+  /** Forward apps outside the list. */
+  notifyOthers: boolean;
+  callRemind: boolean;
+  smsRemind: boolean;
+  callDelayEnabled: boolean;
+  /** Seconds, 3..30. */
+  callDelaySeconds: number;
+  quickReplyEnabled: boolean;
+
+  /** Null until chosen: no weather is shown or sent to the watch without it. */
+  weatherPlace: WeatherPlace | null;
+  autoStart: boolean;
+  appearance: "system" | "light" | "dark";
+
+  /** Buds, persisted for the protocol client. */
+  budsBaseMasterGainDb: number | null;
+  /** Debug toggle for the first hardware run, buds-layer.md. */
+  budsAuthOnTimeout: boolean;
+  /** Notify when the buds wake up. Kept natively too: it works with the app closed. */
+  budsReadyNotify: boolean;
+
+  /** Today dashboard order. Cards left out are hidden. */
+  todayCards: TodayCard[];
+  /** One-time guides already shown. */
+  seenGuides: string[];
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  watchUserId: null,
+  stepTask: d.stepTask,
+  calTask: d.calTask,
+  distanceTarget: d.distanceTarget,
+  stepTaskSwitch: d.stepTaskSwitch,
+  calTaskSwitch: d.calTaskSwitch,
+  distanceTargetSwitch: d.distanceTargetSwitch,
+  units: "metric",
+  clock24h: true,
+  fahrenheit: d.fahrenheit === 1,
+  autoRateCheck: d.autoRateCheck,
+  alertHeartRateOn: d.alertHeartRateOn,
+  maxHeart: d.maxHeart,
+  minHeart: d.minHeart,
+  oxygenOpen: d.oxygenOpen,
+  oxygenInterval: d.oxygenInterval,
+  oxygenStartMinute: d.oxygenStartMinute,
+  oxygenEndMinute: d.oxygenEndMinute,
+  moodPressureOpen: d.moodPressureOpen,
+  moodPressureInterval: d.moodPressureInterval,
+  moodPressureStartMinute: d.moodPressureStartMinute,
+  moodPressureEndMinute: d.moodPressureEndMinute,
+  sedentaryOpen: d.sedentaryOpen,
+  sedentaryDuration: d.sedentaryDurationl,
+  sedentaryStartMinute: d.sedentaryStartMinute,
+  sedentaryEndMinute: d.sedentaryEndMinute,
+  disturbOpen: d.disturbOpen,
+  disturbStartMinute: d.disturbStartMinute,
+  disturbEndMinute: d.disturbEndMinute,
+  handBrightScreen: d.handBrightScreenSwitchOpen,
+  offScreenTime: 0,
+  findPhoneSwitch: d.watchFindPhoneOpen,
+  watchLanguage: null,
+  watchClassicMac: null,
+  notifyMessageSwitch: false,
+  notifyOthers: false,
+  callRemind: true,
+  smsRemind: true,
+  callDelayEnabled: false,
+  callDelaySeconds: 3,
+  quickReplyEnabled: false,
+  weatherPlace: null,
+  autoStart: true,
+  appearance: "system",
+  budsBaseMasterGainDb: null,
+  budsAuthOnTimeout: false,
+  budsReadyNotify: true,
+  todayCards: [...TODAY_CARDS],
+  seenGuides: [],
+};
+
+const NULLABLE: ReadonlySet<keyof AppSettings> = new Set<keyof AppSettings>([
+  "watchUserId",
+  "watchLanguage",
+  "watchClassicMac",
+  "weatherPlace",
+  "budsBaseMasterGainDb",
+]);
+
+const NULLABLE_TYPE: Partial<Record<keyof AppSettings, string>> = {
+  watchUserId: "string",
+  watchClassicMac: "string",
+  watchLanguage: "number",
+  budsBaseMasterGainDb: "number",
+};
+
+const ONE_OF: Partial<Record<keyof AppSettings, readonly string[]>> = {
+  units: ["metric", "imperial"],
+  appearance: ["system", "light", "dark"],
+};
+
+const isPlace = (value: unknown): value is WeatherPlace => {
+  const place = value as Partial<WeatherPlace> | null;
+  return (
+    typeof place === "object" &&
+    place !== null &&
+    typeof place.name === "string" &&
+    Number.isFinite(place.latitude) &&
+    Number.isFinite(place.longitude)
+  );
+};
+
+function keeps(key: keyof AppSettings, value: unknown): boolean {
+  if (value === null) return NULLABLE.has(key);
+  if (key === "weatherPlace") return isPlace(value);
+  const expected = NULLABLE_TYPE[key] ?? typeof DEFAULT_SETTINGS[key];
+  if (typeof value !== expected) return false;
+  if (typeof value === "number") return Number.isFinite(value);
+  return ONE_OF[key]?.includes(value as string) ?? true;
+}
+
+/**
+ * The saved fields worth keeping: an update may have renamed, removed or retyped any of them, and
+ * a bad value must fall back to the default rather than reach a screen or the watch.
+ */
+export function sanitizeSettings(stored: unknown): Partial<AppSettings> {
+  const source = (typeof stored === "object" && stored !== null ? stored : {}) as Record<
+    string,
+    unknown
+  >;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[]) {
+    const value = source[key];
+    if (value === undefined) continue;
+    if (key === "todayCards") {
+      if (Array.isArray(value)) {
+        out[key] = [...new Set(value)].filter((card) => TODAY_CARDS.includes(card as TodayCard));
+      }
+    } else if (key === "seenGuides") {
+      if (Array.isArray(value)) out[key] = value.filter((guide) => typeof guide === "string");
+    } else if (keeps(key, value)) {
+      out[key] = value;
+    }
+  }
+  return out as Partial<AppSettings>;
+}
+
+/** Settings that do not concern the watch, so changing them must not wake reconcile. */
+const APP_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof AppSettings>([
+  "appearance",
+  "autoStart",
+  "budsAuthOnTimeout",
+  "budsBaseMasterGainDb",
+  "budsReadyNotify",
+  "seenGuides",
+  "todayCards",
+  "weatherPlace",
+]);
+
+const NOTIFICATION_FILTER_SETTINGS: readonly (keyof AppSettings)[] = [
+  "notifyMessageSwitch",
+  "notifyOthers",
+];
+
+/** What a store change means for the devices. Compared by identity, which `update` preserves. */
+export function settingsImpact(next: AppSettings, previous: AppSettings) {
+  const keys = (Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[]).filter(
+    (key) => next[key] !== previous[key],
+  );
+  return {
+    watch: keys.some((key) => !APP_ONLY_SETTINGS.has(key)),
+    notificationFilter: NOTIFICATION_FILTER_SETTINGS.some((key) => keys.includes(key)),
+    weatherPlace: keys.includes("weatherPlace"),
+    budsReady: keys.includes("budsReadyNotify"),
+  };
+}

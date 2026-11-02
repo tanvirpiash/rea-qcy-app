@@ -1,0 +1,204 @@
+{
+  "32882/earphones/17": {
+    "id": "673478aec631fa76d4631687",
+    "isNew": false,
+    "title": "QCY Buds ANC",
+    "animifile": "ht15black",
+    "subTitle": "QCY Buds ANC",
+    "vendorID": 32882,
+    "info": "QCY Buds ANC",
+    "hide": false,
+    "hasSwitch": 1,
+    "animation": "42,151,246",
+    "leftImg": "http://img.qcymall.com/ht15/black/app_qcy_ht15_left_black.png",
+    "rightImg": "http://img.qcymall.com/ht15/black/app_qcy_ht15_right_black.png",
+    "boxImg": "http://img.qcymall.com/ht15/black/app_qcy_ht15_box_black.png",
+    "profilesActive": 1,
+    "createTime": "20241113180014",
+    "icon": "http://img.qcymall.com/ht15/black/app_qcy_ht15_black.png",
+    "animationImgZip": "http://img.qcymall.com/ht15/black/ht15black.zip",
+    "bluetoothVer": 0,
+    "classification": "1",
+    "colors": [
+      {
+        "name": "Black",
+        "color": "#000000",
+        "leftImg": "http://img.qcymall.com/ht15/black/app_qcy_ht15_left_black.png",
+        "rightImg": "http://img.qcymall.com/ht15/black/app_qcy_ht15_right_black.png",
+        "boxImg": "http://img.qcymall.com/ht15/black/app_qcy_ht15_box_black.png",
+        "icon": "http://img.qcymall.com/ht15/black/app_qcy_ht15_black.png",
+        "animationImgZip": "http://img.qcymall.com/ht15/black/ht15black.zip",
+        "gifImg": "http://img.qcymall.com/ht15/black/app_qcy_ht15_black.png",
+        "animifile": "ht15black"
+      },
+      {
+        "name": "White",
+        "color": "#FFFFFF",
+        "leftImg": "http://img.qcymall.com/ht15/white/app_qcy_ht15_left_white.png",
+        "rightImg": "http://img.qcymall.com/ht15/white/app_qcy_ht15_right_white.png",
+        "boxImg": "http://img.qcymall.com/ht15/white/app_qcy_ht15_box_white.png",
+        "icon": "http://img.qcymall.com/ht15/white/app_qcy_ht15_white.png",
+        "animationImgZip": "http://img.qcymall.com/ht15/white/ht15white.zip",
+        "gifImg": "http://img.qcymall.com/ht15/white/app_qcy_ht15_white.png",
+        "animifile": "ht15white"
+      },
+      {
+        "name": "DarkGreen",
+        "color": "#222d28",
+        "leftImg": "http://img.qcymall.com/ht15/bgreen/app_qcy_ht15_left_green.png",
+        "rightImg": "http://img.qcymall.com/ht15/bgreen/app_qcy_ht15_right_green.png",
+        "boxImg": "http://img.qcymall.com/ht15/bgreen/app_qcy_ht15_box_green.png",
+        "icon": "http://img.qcymall.com/ht15/bgreen/app_qcy_ht15_green.png",
+        "animationImgZip": "http://img.qcymall.com/ht15/bgreen/ht15green.zip",
+        "gifImg": "http://img.qcymall.com/ht15/bgreen/app_qcy_ht15_green.png",
+        "animifile": "ht15green"
+      },
+      {
+        "name": "Blue",
+        "color": "#686b7e",
+        "leftImg": "http://img.qcymall.com/ht15/blue/app_qcy_ht15_left_blue.png",
+        "rightImg": "http://img.qcymall.com/ht15/blue/app_qcy_ht15_right_blue.png",
+        "boxImg": "http://img.qcymall.com/ht15/blue/app_qcy_ht15_box_blue.png",
+        "icon": "http://img.qcymall.com/ht15/blue/app_qcy_ht15_blue.png",
+        "animationImgZip": "http://img.qcymall.com/ht15/blue/ht15blue.zip",
+        "gifImg": "http://img.qcymall.com/ht15/blue/app_qcy_ht15_blue.png",
+        "animifile": "ht15blue"
+      }
+    ],
+    "updateTime": 0,
+    "earphoneInfoNewLanguageItems": {
+      "languageName": "en",
+      "profilesActive": 1,
+      "step": [
+        {
+          "pic": "http://img.qcymall.com/ht15/black/app_qcy_ht15_black.png",
+          "describe": "Please turn on the earphones.  \n\n (If unable to connect, please try restarting.)",
+          "action": "Connection"
+        }
+      ],
+      "vendorId": 32882
+    }
+  },
+  "32882/earphones/17/earphoneInfoNewLanguageItems": {
+    "languageName": "en",
+    "profilesActive": 1,
+    "step": [
+      {
+        "pic": "http://img.qcymall.com/ht15/black/app_qcy_ht15_black.png",
+        "describe": "Please turn on the earphones.  \n\n (If unable to connect, please try restarting.)",
+        "action": "Connection"
+      }
+    ],
+    "vendorId": 32882
+  },
+  "47860/wactchInfos/18": {
+    "id": "732",
+    "oldId": 2,
+    "isNew": true,
+    "title": "QCY Active GT",
+    "animifile": "QCY Active GT",
+    "subTitle": "WA23S7A",
+    "vendorId": 47860,
+    "flageId": 21020,
+    "info": "Active GT",
+    "hide": false,
+    "boxImg": "http://img.qcymall.com/s7.png",
+    "profilesActive": 1,
+    "icon": "http://img.qcymall.com/s7.png",
+    "highestRateOpen": true,
+    "oxygenOpen": true,
+    "handBrightScreenSwitchOpen": true,
+    "disturbOpen": true,
+    "oxygenEndMinute": 1260,
+    "sedentaryDurationl": 60,
+    "oxygenInterval": 10,
+    "oxygenStartMinute": 0,
+    "autoRateCheck": true,
+    "disturbStartMinute": 1320,
+    "sedentaryStartMinute": 540,
+    "sedentaryOpen": false,
+    "disturbEndMinute": 420,
+    "sedentaryEndMinute": 1260,
+    "distanceTarget": 10,
+    "viewSort": 15,
+    "stepTask": 8000,
+    "linkProcess": [
+      {
+        "button": "Been powered on",
+        "content": "Press and hold the power button",
+        "id": 9772,
+        "image": "http://qcyimg.qcymall.com/watch_png_206f074a8d4067796b4aa29196099dab_1717659310660.png",
+        "key": "Turnonthewatch",
+        "status": 0,
+        "title": "Turn on the watch"
+      },
+      {
+        "button": "I got it",
+        "button1": "Don't show me again",
+        "id": 9774,
+        "image": "http://qcyimg.qcymall.com/watch_png_5f4ede586a7eac289b1c11a96d36b3dc_1658829985711.png",
+        "key": "ScantheQRcodeonthewatchscreen",
+        "status": 1,
+        "title": "Scan the QR code on the watch screen"
+      },
+      {
+        "content": "Make sure the device is as close to the phone as possible",
+        "id": 9776,
+        "image": "http://qcyimg.qcymall.com/watch_png_de9df845745c7df623a3fea2e99ec206_1715846485553.png",
+        "key": "binding",
+        "status": 0,
+        "title": "binding..."
+      },
+      {
+        "button": "re-pair",
+        "button1": "return",
+        "content": "Please confirm pairing on the watch",
+        "id": 9778,
+        "image": "http://qcyimg.qcymall.com/watchadearphone/watch_png_4a4407c673166f41a46589133bfeaa29_1726886726284.png",
+        "key": "Readytopair",
+        "status": 2,
+        "title": "Ready to pair"
+      },
+      {
+        "button": "Reconnect",
+        "content": "<p><strong>Possible reasons</strong></p>\r\n\r\n<p>The connection has not been confirmed on the watch for a long time;</p>\r\n\r\n<p>Click the &quot;cancel pairing&quot; button;</p>\r\n\r\n<p>Disconnected from the network;</p>\r\n\r\n<p><strong>Our suggestions</strong></p>\r\n\r\n<p>Check your network;</p>\r\n\r\n<p>Confirm the connection request of the mobile phone in time on the watch side;</p>\r\n",
+        "id": 9780,
+        "image": "http://qcyimg.qcymall.com/watch_png_7f990336b2008c2cf04fac193f2ae2ff_1675840394992.png",
+        "key": "Pairingfailed",
+        "status": 0,
+        "title": "Pairing failed"
+      }
+    ],
+    "deviceUnit": 1,
+    "deviceHourType": 1,
+    "calTask": 300,
+    "sportDurationTask": 8000,
+    "watchFindPhoneOpen": true,
+    "fahrenheit": 0,
+    "moodPressureOpen": true,
+    "moodPressureStartMinute": 540,
+    "moodPressureEndMinute": 1260,
+    "moodPressureInterval": 10,
+    "autoBloodPressureCheck": false,
+    "maxHeart": 160,
+    "minHeart": 60,
+    "alertHeartRateOn": false,
+    "supportRem": true,
+    "stepTaskSwitch": false,
+    "calTaskSwitch": false,
+    "distanceTargetSwitch": false,
+    "wh": "184,262",
+    "xy": "23,70",
+    "face": "135,135",
+    "angle": "67.5",
+    "lr": "23,26",
+    "respirationOpen": true,
+    "respirationStartMinute": 540,
+    "respirationEndMinute": 1260,
+    "respirationInterval": 10,
+    "screenShape": 1,
+    "contactsMaxNum": 100,
+    "updateTime": 0,
+    "alarmClockMaxNum": 5
+  }
+}

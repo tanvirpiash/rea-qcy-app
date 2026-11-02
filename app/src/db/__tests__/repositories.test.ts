@@ -1,0 +1,338 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { migrate, MIGRATIONS } from "../migrations";
+import {
+  type BoundDevice,
+  createRepositories,
+  DevicesRepository,
+  type LocalTime,
+  HealthRepository,
+  type Repositories,
+} from "../repositories";
+import { serialTransactions } from "../serial";
+import type { Db, SqlParam } from "../types";
+import { createRawDb, createTestDb } from "./bunDb";
+
+/** UTC, so the expected calendars do not depend on the machine. */
+const utc: LocalTime = (t) => {
+  const d = new Date(t * 1000);
+  const iso = d.toISOString();
+  return {
+    calendar: iso.slice(0, 10).replaceAll("-", ""),
+    minute: d.getUTCHours() * 60 + d.getUTCMinutes(),
+  };
+};
+
+const JAN1 = Date.UTC(2026, 0, 1) / 1000;
+
+let db: Db;
+let repos: Repositories;
+let health: HealthRepository;
+
+beforeEach(async () => {
+  db = await createTestDb();
+  repos = createRepositories(db);
+  health = new HealthRepository(db, utc);
+});
+
+describe("migrations", () => {
+  test("are idempotent and set user_version", async () => {
+    const raw = createRawDb();
+    await migrate(raw);
+    await migrate(raw);
+    const row = await raw.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
+    expect(row?.user_version).toBe(MIGRATIONS.length);
+  });
+
+  test("a later version upgrades an existing db and keeps rows", async () => {
+    const raw = createRawDb();
+    await migrate(raw, ["CREATE TABLE t (a INTEGER)"]);
+    await raw.runAsync("INSERT INTO t VALUES (1)");
+    await migrate(raw, ["CREATE TABLE t (a INTEGER)", "ALTER TABLE t ADD COLUMN b INTEGER"]);
+    expect(await raw.getFirstAsync("SELECT a, b FROM t")).toEqual({ a: 1, b: null });
+  });
+
+  test("a failed version rolls back and stays retryable", async () => {
+    const raw = createRawDb();
+    await expect(migrate(raw, ["CREATE TABLE ok (a INTEGER); NOT SQL"])).rejects.toThrow();
+    const row = await raw.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
+    expect(row?.user_version).toBe(0);
+  });
+});
+
+describe("devices", () => {
+  const watch = {
+    kind: "watch" as const,
+    deviceId: "AA:BB",
+    modelId: 47860,
+    name: "QCY Active GT",
+    productName: "QCY Active GT",
+    classicMac: null,
+    otherMac: null,
+    colorIndex: null,
+    firmwareVersion: null,
+    boundAt: 1,
+    lastConnectedAt: null,
+    lastBattery: null,
+  };
+
+  test("one row per kind, update merges", async () => {
+    await repos.devices.save(watch);
+    await repos.devices.save({ ...watch, deviceId: "CC:DD" });
+    expect(await repos.devices.list()).toHaveLength(1);
+    await repos.devices.update("watch", { lastBattery: 80 });
+    expect(await repos.devices.get("watch")).toMatchObject({ deviceId: "CC:DD", lastBattery: 80 });
+    await repos.devices.remove("watch");
+    expect(await repos.devices.get("watch")).toBeNull();
+  });
+
+  test("cursors default to null", async () => {
+    await repos.devices.setCursor("sleep", 123);
+    expect(await repos.devices.cursors()).toEqual({
+      fitness: null,
+      sleep: 123,
+      stress: null,
+    });
+  });
+});
+
+describe("health", () => {
+  test("samples upsert on time, overlapping sync does not duplicate", async () => {
+    const rows = [{ time: JAN1 + 60, rate: 70 }];
+    await health.saveHeartRates(rows);
+    await health.saveHeartRates([{ time: JAN1 + 60, rate: 72 }]);
+    const stored = await health.heartRates("20260101", "20260101");
+    expect(stored).toEqual([{ time: JAN1 + 60, calendar: "20260101", minute: 1, rate: 72 }]);
+  });
+
+  test("vendor heart rate filter", async () => {
+    await health.saveHeartRates([
+      { time: JAN1, rate: 0 },
+      { time: JAN1 + 1, rate: 254 },
+      { time: JAN1 + 2, rate: 253 },
+    ]);
+    expect(await health.heartRates("20260101", "20260101")).toHaveLength(1);
+  });
+
+  test("range is inclusive and ordered", async () => {
+    await health.saveOxygen([
+      { time: JAN1 + 86400 * 2, value: 97 },
+      { time: JAN1, value: 98 },
+      { time: JAN1 + 86400, value: 99 },
+    ]);
+    const values = await health.oxygen("20260101", "20260102");
+    expect(values.map((v) => v.value)).toEqual([98, 99]);
+    expect((await health.latestOxygen())?.value).toBe(97);
+  });
+
+  test("steps round trip with camelCase", async () => {
+    await health.saveSteps([{ time: JAN1, steps: 10, calories: 1.5, distance: 7 }]);
+    expect(await health.steps("20260101", "20260101")).toEqual([
+      { time: JAN1, calendar: "20260101", minute: 0, steps: 10, calories: 1.5, distanceM: 7 },
+    ]);
+  });
+
+  test("a re-synced night replaces its stages", async () => {
+    const night = {
+      start: JAN1,
+      end: JAN1 + 28800,
+      calendar: "20260101",
+      totalMinutes: 480,
+      deepMinutes: 100,
+      lightMinutes: 300,
+      remMinutes: 80,
+      awakeMinutes: 0,
+      awakeCount: 0,
+      isNap: false,
+      stages: [
+        { type: 1, start: JAN1, end: JAN1 + 100 },
+        { type: 2, start: JAN1 + 100, end: JAN1 + 28800 },
+      ],
+    };
+    await health.saveSleep([night]);
+    await health.saveSleep([{ ...night, stages: [night.stages[0]!] }]);
+    const [stored] = await health.sleep("20260101", "20260101");
+    expect(stored?.stages).toHaveLength(1);
+    expect(stored?.isNap).toBe(false);
+  });
+
+  test("naps are left out unless asked for", async () => {
+    const nap = {
+      start: JAN1,
+      end: JAN1 + 3600,
+      calendar: "20260101",
+      totalMinutes: 60,
+      deepMinutes: 0,
+      lightMinutes: 60,
+      remMinutes: 0,
+      awakeMinutes: 0,
+      awakeCount: 0,
+      isNap: true,
+      stages: [],
+    };
+    await health.saveSleep([nap]);
+    expect(await health.sleep("20260101", "20260101")).toHaveLength(0);
+    expect(await health.sleep("20260101", "20260101", { includeNaps: true })).toHaveLength(1);
+  });
+});
+
+test("alarms replace as a list", async () => {
+  await repos.alarms.replaceAll([{ index: 1, hour: 7, minute: 0, cycle: 62, enable: true }]);
+  await repos.alarms.replaceAll([
+    { index: 2, hour: 8, minute: 30, cycle: 0, enable: false, name: "x" },
+  ]);
+  expect(await repos.alarms.list()).toEqual([
+    { index: 2, hour: 8, minute: 30, cycle: 0, enable: false, name: "x" },
+  ]);
+});
+
+test("contacts are per list and unique by phone", async () => {
+  await repos.contacts.add("favorite", "A", "1");
+  await repos.contacts.add("favorite", "A2", "1");
+  await repos.contacts.add("emergency", "B", "1");
+  expect(await repos.contacts.list("favorite")).toHaveLength(1);
+  expect((await repos.contacts.list("favorite"))[0]?.name).toBe("A2");
+  expect(await repos.contacts.list("emergency")).toHaveLength(1);
+});
+
+test("seeding notification apps keeps user toggles", async () => {
+  const apps = [{ package: "com.whatsapp", name: "WhatsApp", appType: 7, enabled: true }];
+  await repos.notificationApps.seed(apps);
+  await repos.notificationApps.setEnabled("com.whatsapp", false);
+  await repos.notificationApps.seed(apps);
+  expect((await repos.notificationApps.list())[0]?.enabled).toBe(false);
+});
+
+test("quick replies seed once", async () => {
+  await repos.quickReplies.seedIfEmpty(["a", "b"]);
+  await repos.quickReplies.seedIfEmpty(["c"]);
+  expect((await repos.quickReplies.list()).map((r) => r.text)).toEqual(["a", "b"]);
+});
+
+test("settings round trip json", async () => {
+  await repos.settings.set("x", { a: 1 });
+  expect(await repos.settings.get<{ a: number }>("x")).toEqual({ a: 1 });
+  expect(await repos.settings.get("missing")).toBeNull();
+});
+
+test("menstrual, weight, location", async () => {
+  await repos.menstrual.save({
+    startCalendar: "20260101",
+    periodDays: 5,
+    cycleDays: 28,
+    reminder: true,
+  });
+  expect(await repos.menstrual.get()).toMatchObject({ cycleDays: 28, reminder: true });
+  await repos.weight.save({ calendar: "20260101", weightKg: 60, bmi: 20 });
+  expect(await repos.weight.list("20260101", "20260101")).toHaveLength(1);
+});
+
+describe("concurrency and re-sync", () => {
+  const device: BoundDevice = {
+    kind: "watch",
+    deviceId: "A",
+    modelId: 1,
+    name: "n",
+    productName: "p",
+    classicMac: null,
+    otherMac: null,
+    colorIndex: null,
+    firmwareVersion: null,
+    boundAt: 1,
+    lastConnectedAt: null,
+    lastBattery: null,
+  };
+
+  test("transactions from two writers do not collide", async () => {
+    const db = serialTransactions(await createTestDb());
+    const health = new HealthRepository(db, utc);
+    await Promise.all([
+      health.saveHeartRates([{ time: 1000, rate: 70 }]),
+      health.saveOxygen([{ time: 1000, value: 98 }]),
+      health.saveStress([{ time: 1000, value: 30 }]),
+    ]);
+    expect(await health.latestHeartRate()).not.toBeNull();
+    expect(await health.latestOxygen()).not.toBeNull();
+    expect(await health.latestStress()).not.toBeNull();
+  });
+
+  test("a failed transaction does not stop the next one", async () => {
+    const db = serialTransactions(await createTestDb());
+    await expect(
+      db.withTransactionAsync(async () => {
+        throw new Error("no");
+      }),
+    ).rejects.toThrow("no");
+    await db.withTransactionAsync(async () => {
+      await db.runAsync("DELETE FROM alarms WHERE 1");
+    });
+  });
+
+  test("a late field update cannot bring back a device that was removed", async () => {
+    const repo = new DevicesRepository(await createTestDb());
+    await repo.save(device);
+    await Promise.all([repo.update("watch", { lastBattery: 50 }), repo.remove("watch")]);
+    expect(await repo.get("watch")).toBeNull();
+  });
+
+  test("two field updates at once both land", async () => {
+    const repo = new DevicesRepository(await createTestDb());
+    await repo.save(device);
+    await Promise.all([
+      repo.update("watch", { lastBattery: 50 }),
+      repo.update("watch", { firmwareVersion: "9" }),
+    ]);
+    const saved = await repo.get("watch");
+    expect(saved?.lastBattery).toBe(50);
+    expect(saved?.firmwareVersion).toBe("9");
+  });
+
+  test("a re-sync after a time zone change leaves a sample on the day it happened", async () => {
+    const db = await createTestDb();
+    const before = new HealthRepository(db, () => ({ calendar: "20260101", minute: 1430 }));
+    const after = new HealthRepository(db, () => ({ calendar: "20260102", minute: 10 }));
+    await before.saveSteps([{ time: 5000, steps: 10, calories: 1, distance: 2 }]);
+    await after.saveSteps([{ time: 5000, steps: 12, calories: 1, distance: 2 }]);
+    await before.saveHeartRates([{ time: 5000, rate: 70 }]);
+    await after.saveHeartRates([{ time: 5000, rate: 71 }]);
+    await before.saveOxygen([{ time: 5000, value: 98 }]);
+    await after.saveOxygen([{ time: 5000, value: 97 }]);
+    const steps = await before.steps("20260101", "20260101");
+    expect(steps.map((s) => [s.steps, s.minute])).toEqual([[12, 1430]]);
+    expect((await before.heartRates("20260101", "20260101"))[0]?.rate).toBe(71);
+    expect((await before.oxygen("20260101", "20260101"))[0]?.value).toBe(97);
+  });
+
+  test("impossible SpO2 and stress readings are not stored", async () => {
+    const health = new HealthRepository(await createTestDb(), utc);
+    await health.saveOxygen([{ time: 1, value: 255 }]);
+    await health.saveStress([{ time: 1, value: 255 }]);
+    expect(await health.latestOxygen()).toBeNull();
+    expect(await health.latestStress()).toBeNull();
+  });
+
+  test("clearing history reaches every table, in a form the change listener sees", async () => {
+    const raw = await createTestDb();
+    const statements: string[] = [];
+    const db = {
+      ...raw,
+      execAsync: (sql: string) => {
+        statements.push(sql);
+        return raw.execAsync(sql);
+      },
+      runAsync: (sql: string, params?: SqlParam[]) => {
+        statements.push(sql);
+        return raw.runAsync(sql, params);
+      },
+    };
+    const health = new HealthRepository(db, utc);
+    await health.saveHeartRates([{ time: 1, rate: 70 }]);
+    statements.length = 0;
+    await health.clearAll();
+    expect(await health.latestHeartRate()).toBeNull();
+    // SQLite's truncate optimisation skips the update hook for a DELETE with no WHERE.
+    for (const sql of statements.join(";").split(";")) {
+      if (/DELETE/i.test(sql)) expect(sql).toMatch(/WHERE/i);
+    }
+  });
+});

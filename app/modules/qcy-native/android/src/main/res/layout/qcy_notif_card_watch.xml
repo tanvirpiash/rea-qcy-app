@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Expanded watch card. About 77dp, plus 15dp when the last known line shows. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/qcy_card_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal">
+
+  <ImageView
+      android:id="@+id/qcy_card_image"
+      android:layout_width="40dp"
+      android:layout_height="40dp"
+      android:layout_marginEnd="10dp"
+      android:importantForAccessibility="no"
+      android:scaleType="fitCenter"
+      android:src="@drawable/qcy_notif_watch" />
+
+  <LinearLayout
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+      <TextView
+          android:id="@+id/qcy_card_name"
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1"
+          android:ellipsize="end"
+          android:fontFamily="sans-serif-medium"
+          android:maxLines="1"
+          android:textAppearance="@android:style/TextAppearance.Material.Notification.Title"
+          android:textSize="13sp" />
+
+      <ImageView
+          android:id="@+id/qcy_card_dot"
+          android:layout_width="6dp"
+          android:layout_height="6dp"
+          android:layout_marginStart="6dp"
+          android:importantForAccessibility="no"
+          android:src="@drawable/qcy_notif_dot_offline" />
+
+      <TextView
+          android:id="@+id/qcy_card_state"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="4dp"
+          android:maxLines="1"
+          android:textAppearance="@android:style/TextAppearance.Material.Notification.Info"
+          android:textSize="11sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/qcy_card_last_known"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:text="Last known"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Info"
+        android:textSize="11sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/qcy_card_bars"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+
+    <LinearLayout
+        android:id="@+id/qcy_steps_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="3dp"
+        android:visibility="gone">
+
+      <TextView
+          android:layout_width="42dp"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:text="Steps"
+          android:textAppearance="@android:style/TextAppearance.Material.Notification.Info"
+          android:textSize="11sp" />
+
+      <ProgressBar
+          android:id="@+id/qcy_steps_bar"
+          style="@android:style/Widget.Material.ProgressBar.Horizontal"
+          android:layout_width="0dp"
+          android:layout_height="6dp"
+          android:layout_weight="1"
+          android:indeterminate="false"
+          android:max="100"
+          android:maxHeight="6dp"
+          android:minHeight="6dp"
+          android:progressDrawable="@drawable/qcy_notif_bar_steps" />
+
+      <TextView
+          android:id="@+id/qcy_steps_value"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="6dp"
+          android:fontFeatureSettings="tnum"
+          android:gravity="end"
+          android:maxLines="1"
+          android:textAppearance="@android:style/TextAppearance.Material.Notification.Info"
+          android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/qcy_vitals_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="3dp"
+        android:visibility="gone">
+
+      <ImageView
+          android:id="@+id/qcy_heart_icon"
+          android:layout_width="12dp"
+          android:layout_height="12dp"
+          android:layout_marginEnd="4dp"
+          android:importantForAccessibility="no"
+          android:src="@drawable/qcy_notif_ic_heart"
+          android:visibility="gone" />
+
+      <TextView
+          android:id="@+id/qcy_heart_value"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginEnd="10dp"
+          android:fontFeatureSettings="tnum"
+          android:maxLines="1"
+          android:textAppearance="@android:style/TextAppearance.Material.Notification.Info"
+          android:textSize="11sp"
+          android:visibility="gone" />
+
+      <ImageView
+          android:id="@+id/qcy_sync_icon"
+          android:layout_width="12dp"
+          android:layout_height="12dp"
+          android:layout_marginEnd="4dp"
+          android:importantForAccessibility="no"
+          android:src="@drawable/qcy_notif_ic_sync"
+          android:visibility="gone" />
+
+      <Chronometer
+          android:id="@+id/qcy_sync_age"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:fontFeatureSettings="tnum"
+          android:maxLines="1"
+          android:textAppearance="@android:style/TextAppearance.Material.Notification.Info"
+          android:textSize="11sp"
+          android:visibility="gone" />
+
+      <TextView
+          android:id="@+id/qcy_sync_time"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:maxLines="1"
+          android:textAppearance="@android:style/TextAppearance.Material.Notification.Info"
+          android:textSize="11sp"
+          android:visibility="gone" />
+    </LinearLayout>
+  </LinearLayout>
+</LinearLayout>

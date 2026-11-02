@@ -1,0 +1,1367 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import type { BleCentral, GattLink, ScanResult } from "../../ble/types";
+import { nullWireLog } from "../../ble/types";
+import { createTestDb } from "../../db/__tests__/bunDb";
+import { createRepositories, type Repositories } from "../../db/repositories";
+import type { BudsClient, BudsSnapshot } from "../../protocols/buds";
+import { loadBundledPanel } from "../../protocols/buds/panel";
+import type { WatchClient } from "../../protocols/watch";
+import { initialDeviceState, useDeviceStore } from "../../store/device";
+import { useBudsStore } from "../../store/buds";
+import { DEFAULT_PROFILE } from "../../store/profileModel";
+import { type AppSettings, DEFAULT_SETTINGS } from "../../store/settingsModel";
+import { initialWatchState, useWatchStore } from "../../store/watch";
+import { WatchTimeoutError } from "../../protocols/watch";
+import { AlreadyBoundError, DeviceManager, PERIODIC_SYNC_MS } from "../DeviceManager";
+import { Backoff, ConnectDeadlineError, ConnectionSupervisor } from "../supervisor";
+import type { NativeBridge } from "../nativeBridge";
+import type { DeviceStatus } from "../../../modules/qcy-native/types";
+
+const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+class FakeWatch {
+  listeners = new Map<string, ((payload: never) => void)[]>();
+  state = "disconnected";
+  connects = 0;
+  failConnect = false;
+  sent: unknown[] = [];
+  disposed = false;
+
+  get isReady() {
+    return this.state === "ready";
+  }
+  on(name: string, listener: (payload: never) => void) {
+    this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
+    return () => {};
+  }
+  emit(name: string, payload: unknown) {
+    for (const listener of this.listeners.get(name) ?? []) listener(payload as never);
+  }
+  setState(state: string) {
+    this.state = state;
+    this.emit("connectionState", state);
+  }
+  async connect() {
+    this.connects++;
+    if (this.failConnect) throw new Error("unreachable");
+    this.setState("ready");
+    return { accountStatus: 0, restarted: false };
+  }
+  bind() {
+    return this.connect();
+  }
+  async disconnect() {
+    this.setState("disconnected");
+  }
+  async dispose() {
+    this.disposed = true;
+    this.setState("disconnected");
+  }
+  alive = 0;
+  async checkAlive() {
+    this.alive++;
+  }
+  record(name: string, value?: unknown) {
+    this.sent.push(value === undefined ? name : [name, value]);
+  }
+  /** What the fake reports, for the settings it can read. */
+  reads: { continuousHeartRate?: boolean } = {};
+  async queryContinuousHeartRate() {
+    if (this.reads.continuousHeartRate === undefined) throw new Error("no read");
+    return this.reads.continuousHeartRate;
+  }
+  async sendFindPhoneSwitchStatus(on: boolean) {
+    this.record("findPhoneSwitch", on);
+  }
+  async setSmsReplyEnable() {}
+  async getDeviceInfo() {
+    return { systemVersion: "V1" };
+  }
+  async setUserPhysicalInfo(p: unknown) {
+    this.record("profile", p);
+  }
+  failOn: string | null = null;
+  async setStressMonitoring() {
+    if (this.failOn === "stress") throw new Error("no");
+    this.record("stress");
+  }
+  async setContinuousHeartRate(v: boolean) {
+    this.record("hr", v);
+  }
+  async setActivityRemind() {}
+  async setLengthUnits(v: number) {
+    if (this.failOn === "units") throw new Error("no");
+    this.record("units", v);
+  }
+  async setTemperatureUnit() {}
+  async setTimeDisplay() {}
+  async setHighestRemind() {}
+  async setLowestRemind() {}
+  async setContinuousBloodOxygen() {}
+  async setAutoOxygenInterval() {}
+  async setDoNotDisturb() {}
+  async setScreenAutoLight() {}
+  async notifyMissedCall(display: string, number: string) {
+    this.record("missed", [display, number]);
+  }
+  async getBatteryInfo() {
+    return { percents: 88, status: 0 };
+  }
+  async setMotionGoal(g: unknown) {
+    this.record("goal", g);
+  }
+  async getMotionSummaryData() {
+    return {
+      steps: 100,
+      calories: 5,
+      distance: 70,
+      details: [],
+      calorieSum: 0,
+      heartRate: 0,
+      heartRateTime: 0,
+    };
+  }
+  async syncFitness() {
+    return {
+      steps: [],
+      heartRates: [{ time: 1000, rate: 70, max: 0, min: 0, resting: 0, dynamic: 0, avg: 0 }],
+      oxygen: [],
+      frameCount: 1,
+      failedFrames: [],
+      complete: true,
+      nextCursor: 900,
+    };
+  }
+  async syncSleep() {
+    return { rows: [], sessions: [], nextCursor: 901 };
+  }
+  async syncStress() {
+    return { samples: [{ timestamp: 1000, stress: 40 }], nextCursor: 902 };
+  }
+  async sendMessage(m: unknown) {
+    this.record("message", m);
+  }
+  async notifyIncomingCall(display: string, number: string) {
+    this.record("call", [display, number]);
+  }
+  async notifyHangup() {
+    this.record("hangup");
+  }
+  async setMusicPlayInfo(i: unknown) {
+    this.record("music", i);
+  }
+  async pushWeather(today: unknown) {
+    this.record("weather", today);
+  }
+  async setTodayWeather(today: unknown) {
+    this.record("todayWeather", today);
+  }
+  async setAtmospherePressure(p: number) {
+    this.record("pressure", p);
+  }
+}
+
+class FakeBuds {
+  listeners = new Map<string, ((value: never) => void)[]>();
+  phase = "idle";
+  lastBaseMasterGainDb = -6;
+  on(name: string, listener: (value: never) => void) {
+    this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
+    return () => {};
+  }
+  emit(name: string, value: unknown) {
+    for (const listener of this.listeners.get(name) ?? []) listener(value as never);
+  }
+  snapshot() {
+    return {
+      phase: this.phase,
+      battery: { left: { percent: 80, available: true }, right: { percent: 60, available: true } },
+      firmware: { left: "1.2", right: "" },
+    } as unknown as BudsSnapshot;
+  }
+  async connect() {
+    this.phase = "ready";
+    this.emit("phase", "ready");
+  }
+  async disconnect() {
+    this.phase = "disconnected";
+    this.emit("phase", "disconnected");
+  }
+  disposed = false;
+  async dispose() {
+    this.disposed = true;
+    await this.disconnect();
+  }
+}
+
+function fakeNative() {
+  const listeners = new Map<string, (event: never) => void>();
+  const log: unknown[] = [];
+  const service = {
+    running: false,
+    startFailures: 0,
+    stored: null as DeviceStatus | null,
+  };
+  const periodicWake: (number | null)[] = [];
+  const volume = { volume: 5, max: 15 };
+  const readyConfig: unknown[] = [];
+  const linkUp: boolean[] = [];
+  const native: NativeBridge = {
+    budsReady: {
+      configure: async (config) => void readyConfig.push(config),
+      setLinkUp: (up) => void linkUp.push(up),
+    },
+    foregroundService: {
+      start: async (status) => {
+        if (service.startFailures > 0) {
+          service.startFailures--;
+          throw new Error("ERR_FGS_START_NOT_ALLOWED");
+        }
+        service.running = true;
+        log.push(["start", status]);
+      },
+      stop: async () => {
+        service.running = false;
+        log.push("stop");
+      },
+      isRunning: () => service.running,
+      setStatus: async (status) => void log.push(["status", status]),
+      getStatus: () => service.stored,
+      setBoundDevice: async () => {},
+      setAutoStartEnabled: async () => {},
+      holdWakeLock: async () => {},
+      setPeriodicWake: async (interval: number | null) => {
+        periodicWake.push(interval);
+      },
+      releaseWakeLock: async () => {},
+    },
+    notifications: { setFilter: async (filter) => void log.push(["filter", filter]) },
+    calls: {
+      end: async () => {
+        log.push("endCall");
+        return true;
+      },
+      answer: async () => {},
+    },
+    sms: { send: async (n, text) => void log.push(["sms", n, text]) },
+    media: {
+      isPlaying: () => true,
+      getSession: () => ({
+        package: "p",
+        title: "T",
+        artist: "A",
+        album: null,
+        durationMs: null,
+        positionMs: null,
+        playing: true,
+      }),
+      command: async (c) => void log.push(["media", c]),
+      getVolume: () => volume,
+      setVolume: async (v) => void log.push(["volume", v]),
+    },
+    classicBluetooth: {
+      getAdapterState: () => "on",
+      getBondedDevices: async () => [],
+      getBondState: async () => "none",
+      createBond: async (a) => {
+        log.push(["bond", a]);
+        return { started: true, transport: "bredr" };
+      },
+      removeBond: async (a) => {
+        log.push(["unbond", a]);
+        return "requested";
+      },
+      connectProfiles: async () => ({ a2dp: "requested", hfp: "requested" }),
+    },
+    findPhone: {
+      start: async (ms) => void log.push(["ring", ms]),
+      stop: async () => void log.push("stopRing"),
+    },
+    addListener: (event, listener) => {
+      listeners.set(event, listener as (event: never) => void);
+      return { remove() {} };
+    },
+  };
+  const fire = (event: string, payload: unknown) => listeners.get(event)?.(payload as never);
+  return { native, fire, log, service, listeners, periodicWake, readyConfig, linkUp };
+}
+
+const scan = (
+  manufacturer: [number, number[]][],
+  id = "AA:AA",
+  name: string | null = "x",
+): ScanResult => ({
+  id,
+  name,
+  rssi: -50,
+  manufacturerData: new Map(manufacturer.map(([c, bytes]) => [c, Uint8Array.from(bytes)])),
+  serviceUuids: [],
+});
+
+/** Model 0xBAF4 at bytes 0-1, battery at byte 3. */
+const watchAdvert = (model = 0xbaf4) =>
+  scan([[0x521c, [model >> 8, model & 0xff, 0, 77, 0, 0, 0, 0, 0, 0]]]);
+
+const foundWatch = {
+  kind: "watch" as const,
+  id: "WW",
+  name: "GT",
+  rssi: -50,
+  battery: 50,
+  classicMac: null,
+  otherMac: null,
+  colorIndex: null,
+  seenAt: 0,
+};
+const foundBuds = {
+  ...foundWatch,
+  kind: "buds" as const,
+  id: "BB",
+  classicMac: "CC:CC",
+  otherMac: "DD:DD",
+  colorIndex: 1,
+};
+
+interface Harness {
+  manager: DeviceManager;
+  watch: FakeWatch;
+  buds: FakeBuds;
+  repos: Repositories;
+  native: ReturnType<typeof fakeNative>;
+  settings: AppSettings;
+  scanResult: ((r: ScanResult) => void) | null;
+  weather: { value: unknown; calls: boolean[] };
+  anc: number[];
+}
+
+async function harness(overrides: Partial<AppSettings> = {}): Promise<Harness> {
+  const repos = createRepositories(await createTestDb());
+  const native = fakeNative();
+  const watch = new FakeWatch();
+  const buds = new FakeBuds();
+  const settings: AppSettings = { ...DEFAULT_SETTINGS, ...overrides };
+  const weather = { value: null as unknown, calls: [] as boolean[] };
+  const anc: number[] = [];
+  const h: Harness = {
+    manager: null as never,
+    watch,
+    buds,
+    repos,
+    native,
+    settings,
+    scanResult: null,
+    weather,
+    anc,
+  };
+  const central: BleCentral = {
+    isPoweredOn: async () => true,
+    startScan: (onResult) => {
+      h.scanResult = onResult;
+    },
+    stopScan: () => {},
+    link: (id) => ({ deviceId: id }) as GattLink,
+  };
+  h.manager = new DeviceManager({
+    central,
+    wireLog: nullWireLog,
+    repos,
+    native: native.native,
+    settings: () => settings,
+    updateSettings: (c) => Object.assign(settings, c),
+    profile: () => DEFAULT_PROFILE,
+    weather: async (_f, force) => {
+      weather.calls.push(force);
+      return weather.value as never;
+    },
+    budsPanel: async () => loadBundledPanel(),
+    setAnc: (composite) => void anc.push(composite),
+    calendarOf: () => "20260101",
+    statusMinGapMs: 0,
+    backoffDelays: [5, 10],
+    adapterSettleMs: 0,
+    createWatch: () => watch as unknown as WatchClient,
+    createBuds: () => buds as unknown as BudsClient,
+  });
+  return h;
+}
+
+beforeEach(() => {
+  useDeviceStore.setState(initialDeviceState(), true);
+  useWatchStore.setState(initialWatchState(), true);
+  useBudsStore.setState({ snapshot: null, panel: loadBundledPanel() }, true);
+});
+
+test("backoff grows and caps", () => {
+  const b = new Backoff([1, 2]);
+  expect([b.next(), b.next(), b.next()]).toEqual([1, 2, 2]);
+  b.reset();
+  expect(b.next()).toBe(1);
+});
+
+describe("scan", () => {
+  test("only the two models get through", async () => {
+    const h = await harness();
+    h.manager.startScan();
+    h.scanResult!(watchAdvert());
+    h.scanResult!(scan([[0x521c, [0xba, 0xf5, 0, 1, 0, 0, 0, 0, 0, 0]]], "BB"));
+    h.scanResult!(scan([[0x004c, [1, 2, 3]]], "CC"));
+    const { found } = useDeviceStore.getState();
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ kind: "watch", id: "AA:AA", battery: 77 });
+  });
+
+  test("a repeat updates the entry instead of duplicating", async () => {
+    const h = await harness();
+    h.manager.startScan();
+    h.scanResult!(watchAdvert());
+    h.scanResult!(watchAdvert());
+    expect(useDeviceStore.getState().found).toHaveLength(1);
+  });
+});
+
+describe("bind and connect", () => {
+  test("binding a watch persists it, starts the service, syncs", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    expect((await h.repos.devices.get("watch"))?.deviceId).toBe("WW");
+    expect(h.native.service.running).toBe(true);
+    expect(useDeviceStore.getState().watch).toMatchObject({ phase: "connected", battery: 88 });
+    expect((await h.repos.devices.get("watch"))?.firmwareVersion).toBe("V1");
+    expect(useWatchStore.getState().firmwareVersion).toBe("V1");
+    expect(await h.repos.devices.cursors()).toMatchObject({
+      fitness: 900,
+      sleep: 901,
+      stress: 902,
+    });
+    expect(await h.repos.health.heartRates("19700101", "19700101")).toHaveLength(1);
+    expect(h.settings.watchUserId).toMatch(/^\d+$/);
+    expect(h.watch.sent).toContainEqual(["findPhoneSwitch", true]);
+  });
+
+  test("reconcile sends only what changed, and retries what failed", async () => {
+    const h = await harness();
+    await h.manager.start();
+    h.watch.failOn = "units";
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    expect(h.watch.sent).toContainEqual(["findPhoneSwitch", true]);
+    h.watch.sent = [];
+    h.watch.failOn = null;
+    h.settings.autoRateCheck = !h.settings.autoRateCheck;
+    await h.manager.reconcileWatch();
+    expect(h.watch.sent).toEqual([
+      ["units", 0],
+      ["hr", h.settings.autoRateCheck],
+    ]);
+    h.watch.sent = [];
+    await h.manager.reconcileWatch();
+    expect(h.watch.sent).toEqual([]);
+  });
+
+  test("the first session keeps the watch's values and sends none of them back", async () => {
+    const h = await harness({ autoRateCheck: true });
+    await h.manager.start();
+    h.watch.reads.continuousHeartRate = false;
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    expect(h.settings.autoRateCheck).toBe(false);
+    expect(h.watch.sent).not.toContainEqual(["hr", true]);
+    expect(h.watch.sent).not.toContainEqual(["hr", false]);
+  });
+
+  test("a change made on the watch reaches the store and is not sent back", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    h.watch.sent = [];
+    const next = !h.settings.autoRateCheck;
+    h.watch.emit("continuousHeartRate", { enable: next });
+    await tick(5);
+    expect(h.settings.autoRateCheck).toBe(next);
+    await h.manager.reconcileWatch();
+    expect(h.watch.sent).toEqual([]);
+    h.settings.autoRateCheck = !next;
+    await h.manager.reconcileWatch();
+    expect(h.watch.sent).toEqual([["hr", !next]]);
+  });
+
+  test("a change made offline waits, survives the read-back and goes out on reconnect", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    const before = h.settings.autoRateCheck;
+    h.watch.reads.continuousHeartRate = before;
+    h.watch.failConnect = true;
+    h.watch.setState("disconnected");
+    h.watch.sent = [];
+
+    h.settings.autoRateCheck = !before;
+    await h.manager.reconcileWatch();
+    expect(h.watch.sent).toEqual([]);
+
+    h.watch.failConnect = false;
+    h.manager.reconnect("watch");
+    await tick(5);
+    expect(h.settings.autoRateCheck).toBe(!before);
+    expect(h.watch.sent).toContainEqual(["hr", !before]);
+  });
+
+  test("a second watch is refused", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await expect(h.manager.bindWatch(foundWatch)).rejects.toBeInstanceOf(AlreadyBoundError);
+  });
+
+  test("a failed bind leaves nothing behind", async () => {
+    const h = await harness();
+    h.watch.failConnect = true;
+    await h.manager.start();
+    await expect(h.manager.bindWatch(foundWatch)).rejects.toThrow("unreachable");
+    expect(await h.repos.devices.get("watch")).toBeNull();
+    expect(useDeviceStore.getState().watch.phase).toBe("unbound");
+    expect(h.watch.disposed).toBe(true);
+  });
+
+  test("binding buds saves first and bonds classic with the advert MAC", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindBuds(foundBuds);
+    expect(h.native.log).toContainEqual(["bond", "CC:CC"]);
+    expect(useDeviceStore.getState().buds.phase).toBe("connected");
+    h.buds.emit("battery", {});
+    expect(useDeviceStore.getState().buds.battery).toBe(60);
+    expect(useBudsStore.getState().snapshot).not.toBeNull();
+  });
+
+  test("start is idempotent and restores from the database", async () => {
+    const h = await harness();
+    await h.repos.devices.save({
+      kind: "watch",
+      deviceId: "WW",
+      modelId: 47860,
+      name: "GT",
+      productName: "QCY Active GT",
+      classicMac: null,
+      otherMac: null,
+      colorIndex: null,
+      firmwareVersion: null,
+      boundAt: 0,
+      lastConnectedAt: null,
+      lastBattery: 40,
+    });
+    await Promise.all([h.manager.start(), h.manager.start()]);
+    await h.manager.start();
+    await tick(5);
+    await h.manager.start();
+    await tick(5);
+    expect(h.watch.connects).toBe(1);
+    expect(h.native.listeners.size).toBeGreaterThan(0);
+    expect(useDeviceStore.getState().lastSyncAt).not.toBeNull();
+  });
+});
+
+describe("reconnect", () => {
+  test("retries with backoff until it works, and resets after", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(2);
+    h.watch.failConnect = true;
+    const before = h.watch.connects;
+    h.watch.setState("disconnected");
+    expect(useDeviceStore.getState().watch.nextRetryAt).not.toBeNull();
+    await tick(40);
+    expect(h.watch.connects).toBeGreaterThanOrEqual(before + 2);
+    h.watch.failConnect = false;
+    await tick(30);
+    expect(useDeviceStore.getState().watch.phase).toBe("connected");
+    expect(useDeviceStore.getState().watch.nextRetryAt).toBeNull();
+  });
+
+  test("a user disconnect stays disconnected", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(2);
+    await h.manager.disconnect("watch");
+    const connects = h.watch.connects;
+    await tick(25);
+    expect(h.watch.connects).toBe(connects);
+  });
+
+  test("adapter off pauses, adapter on reconnects", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(2);
+    h.native.fire("bluetoothAdapterState", { state: "off" });
+    h.watch.setState("disconnected");
+    const connects = h.watch.connects;
+    await tick(25);
+    expect(h.watch.connects).toBe(connects);
+    h.native.fire("bluetoothAdapterState", { state: "on" });
+    await tick(2);
+    expect(h.watch.connects).toBe(connects + 1);
+  });
+
+  test("adapter off recovers even if the drop is never reported", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(2);
+    expect(useDeviceStore.getState().watch.phase).toBe("connected");
+    h.native.fire("bluetoothAdapterState", { state: "off" });
+    expect(useDeviceStore.getState().watch.phase).toBe("disconnected");
+    const connects = h.watch.connects;
+    h.native.fire("bluetoothAdapterState", { state: "on" });
+    await tick(2);
+    expect(h.watch.connects).toBe(connects + 1);
+  });
+});
+
+describe("service", () => {
+  test("stops when the last device is unbound", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await h.manager.unbind("watch");
+    expect(h.native.service.running).toBe(false);
+    expect(h.native.log).toContain("stop");
+    expect(h.native.log).toContainEqual(["unbond", "WW"]);
+    expect(useDeviceStore.getState().watch.phase).toBe("unbound");
+  });
+
+  test("a refused start is retried on foreground", async () => {
+    const h = await harness();
+    h.native.service.startFailures = 1;
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    h.manager.onForeground();
+    await tick(5);
+    expect(h.native.service.running).toBe(true);
+  });
+
+  test("status carries state, battery and today's steps", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    const last = h.native.log.filter((e) => Array.isArray(e) && e[0] === "status").at(-1) as [
+      string,
+      DeviceStatus,
+    ];
+    expect(last[1].buds).toBeUndefined();
+    expect(last[1].watch).toMatchObject({
+      connection: "connected",
+      battery: { percent: 88 },
+      steps: 100,
+      stepGoal: DEFAULT_SETTINGS.stepTask,
+    });
+  });
+});
+
+describe("phone bridge", () => {
+  async function connected(overrides: Partial<AppSettings> = {}) {
+    const h = await harness(overrides);
+    await h.repos.notificationApps.seed([
+      { package: "com.whatsapp", name: "WhatsApp", appType: 7, enabled: true },
+    ]);
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    h.watch.sent = [];
+    return h;
+  }
+
+  test("the native filter gets the enabled apps", async () => {
+    const h = await connected({ notifyMessageSwitch: true });
+    expect(h.native.log).toContainEqual([
+      "filter",
+      { enabled: true, packages: ["com.whatsapp"], allowOthers: false },
+    ]);
+  });
+
+  test("notification uses the app type from the table", async () => {
+    const h = await connected();
+    h.native.fire("notificationPosted", {
+      package: "com.whatsapp",
+      title: "A",
+      text: "hi",
+      time: 0,
+      key: "k",
+    });
+    expect(h.watch.sent).toEqual([
+      [
+        "message",
+        { type: 7, title: "A", content: "hi", sourcePackage: "com.whatsapp", vibrate: true },
+      ],
+    ]);
+  });
+
+  test("unknown apps go out as other", async () => {
+    const h = await connected();
+    h.native.fire("notificationPosted", {
+      package: "x.y",
+      title: "A",
+      text: "b",
+      time: 0,
+      key: "k",
+    });
+    expect(h.watch.sent).toHaveLength(1);
+    expect((h.watch.sent[0] as [string, { type: number }])[1].type).toBe(4);
+  });
+
+  test("a notification with no title goes out under the app's label", async () => {
+    const h = await connected();
+    h.native.fire("notificationPosted", {
+      package: "x.y",
+      title: "",
+      text: "b",
+      appLabel: "Some app",
+      time: 0,
+      key: "k",
+    });
+    expect(h.watch.sent).toEqual([
+      [
+        "message",
+        { type: 4, title: "Some app", content: "b", sourcePackage: "x.y", vibrate: true },
+      ],
+    ]);
+  });
+
+  test("a notification with neither title nor text is dropped", async () => {
+    const h = await connected();
+    h.native.fire("notificationPosted", {
+      package: "x.y",
+      title: " ",
+      text: "",
+      appLabel: "Some app",
+      time: 0,
+      key: "k",
+    });
+    expect(h.watch.sent).toEqual([]);
+  });
+
+  test("sms is type 3 with the contact as title", async () => {
+    const h = await connected();
+    h.native.fire("smsReceived", { number: "123", contactName: null, body: "yo", time: 0 });
+    expect(h.watch.sent[0]).toMatchObject(["message", { type: 3, title: "123", content: "yo" }]);
+  });
+
+  test("call: ringing, then answered", async () => {
+    const h = await connected();
+    h.native.fire("callState", {
+      state: "ringing",
+      number: "123",
+      contactName: "Bo",
+      wasRinging: false,
+    });
+    h.native.fire("callState", {
+      state: "offhook",
+      number: "123",
+      contactName: "Bo",
+      wasRinging: true,
+    });
+    expect(h.watch.sent).toEqual([["call", ["Bo", "123"]], "hangup"]);
+  });
+
+  test("an unanswered call is reported as missed", async () => {
+    const h = await connected();
+    h.native.fire("callState", {
+      state: "ringing",
+      number: "123",
+      contactName: "Bo",
+      wasRinging: false,
+    });
+    h.native.fire("callState", {
+      state: "idle",
+      number: "123",
+      contactName: "Bo",
+      wasRinging: true,
+    });
+    expect(h.watch.sent).toContainEqual(["missed", ["Bo", "123"]]);
+  });
+
+  test("a call rejected on the watch is not missed", async () => {
+    const h = await connected();
+    h.native.fire("callState", {
+      state: "ringing",
+      number: "1",
+      contactName: null,
+      wasRinging: false,
+    });
+    h.watch.emit("incomingCallOperation", { operation: 1 });
+    h.native.fire("callState", { state: "idle", number: "1", contactName: null, wasRinging: true });
+    expect(h.watch.sent.some((e) => Array.isArray(e) && e[0] === "missed")).toBe(false);
+  });
+
+  test("the switch stops call and sms forwarding", async () => {
+    const h = await connected({ callRemind: false, smsRemind: false });
+    h.native.fire("callState", {
+      state: "ringing",
+      number: "1",
+      contactName: null,
+      wasRinging: false,
+    });
+    h.native.fire("smsReceived", { number: "1", contactName: null, body: "x", time: 0 });
+    expect(h.watch.sent).toEqual([]);
+  });
+
+  test("a delayed call is cancelled by an early end", async () => {
+    const h = await connected({ callDelayEnabled: true, callDelaySeconds: 0.002 });
+    h.native.fire("callState", {
+      state: "ringing",
+      number: "1",
+      contactName: null,
+      wasRinging: false,
+    });
+    h.native.fire("callState", {
+      state: "offhook",
+      number: null,
+      contactName: null,
+      wasRinging: true,
+    });
+    await tick(6);
+    expect(h.watch.sent).toEqual(["hangup"]);
+  });
+
+  test("watch can reject a call and reply by sms", async () => {
+    const h = await connected();
+    h.watch.emit("incomingCallReject", { number: "1", content: "busy" });
+    await tick();
+    expect(h.native.log).toContain("endCall");
+    expect(h.native.log).toContainEqual(["sms", "1", "busy"]);
+  });
+
+  test("find phone respects the setting and the 30 s vendor limit", async () => {
+    const h = await connected();
+    h.watch.emit("findMyPhone", { ring: true });
+    await tick();
+    expect(h.native.log).toContainEqual(["ring", 30_000]);
+    h.watch.emit("findMyPhone", { ring: false });
+    await tick();
+    expect(h.native.log).toContain("stopRing");
+    useDeviceStore.setState(initialDeviceState(), true);
+    const off = await connected({ findPhoneSwitch: false });
+    off.watch.emit("findMyPhone", { ring: true });
+    await tick();
+    expect(off.native.log).not.toContainEqual(["ring", 30_000]);
+  });
+
+  test("media control and now playing", async () => {
+    const h = await connected();
+    h.watch.emit("musicDeviceControl", { control: 4, volume: 0 });
+    h.watch.emit("musicDeviceControl", { control: 5, volume: 0 });
+    await tick(2);
+    expect(h.native.log).toContainEqual(["media", "next"]);
+    expect(h.native.log).toContainEqual(["volume", 6]);
+    expect(h.watch.sent[0]).toMatchObject(["music", { singer: "A", song: "T", playState: 3 }]);
+  });
+
+  test("weather: forced when the watch asks, skips the future call when absent", async () => {
+    const h = await connected();
+    h.weather.value = { today: { city: "x" }, future: null, pressure: 1012 };
+    h.watch.emit("weatherDataRequired", {});
+    await tick();
+    expect(h.weather.calls.at(-1)).toBe(true);
+    expect(h.watch.sent).toContainEqual(["todayWeather", { city: "x" }]);
+    h.watch.emit("atmosPressureRequired", {});
+    await tick();
+    expect(h.watch.sent).toContainEqual(["pressure", 1012]);
+  });
+
+  test("weather failure does not touch the connection", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    await h.manager.pushWeather(true);
+    expect(useDeviceStore.getState().watch.phase).toBe("connected");
+  });
+});
+
+describe("periodic sync", () => {
+  const connected = async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    return h;
+  };
+
+  test("the alarm runs exactly while the watch is connected", async () => {
+    const h = await connected();
+    expect(h.native.periodicWake).toEqual([PERIODIC_SYNC_MS]);
+    h.watch.emit("connectionState", "disconnected");
+    expect(h.native.periodicWake).toEqual([PERIODIC_SYNC_MS, null]);
+  });
+
+  test("a tick syncs only when no sync ran within the interval", async () => {
+    const h = await connected();
+    let syncs = 0;
+    const real = h.manager.syncNow.bind(h.manager);
+    h.manager.syncNow = () => {
+      syncs++;
+      return real();
+    };
+    h.native.fire("periodicTick", undefined);
+    expect(syncs).toBe(0);
+    (h.manager as unknown as { lastSync: number }).lastSync = Date.now() - PERIODIC_SYNC_MS;
+    h.native.fire("periodicTick", undefined);
+    expect(syncs).toBe(1);
+  });
+});
+
+test("before boot read the database, the service and stored device are left alone", async () => {
+  const h = await harness();
+  const log = h.native.log;
+  useDeviceStore.setState({ loaded: false });
+  await h.manager.updateService();
+  expect(log).toEqual([]);
+});
+
+test("the EQ only writes settings when the base gain moved", async () => {
+  const h = await harness();
+  let writes = 0;
+  const seen = h.settings;
+  await h.manager.start();
+  await h.manager.bindBuds(foundBuds);
+  await tick(5);
+  const update = (h.manager as unknown as { deps: { updateSettings(c: object): void } }).deps;
+  const original = update.updateSettings;
+  update.updateSettings = (c) => {
+    writes++;
+    original(c);
+  };
+  h.buds.emit("eq", {});
+  h.buds.emit("eq", {});
+  h.buds.emit("eq", {});
+  expect(writes).toBe(1);
+  expect(seen.budsBaseMasterGainDb).toBe(-6);
+});
+
+test("the client and the store get the same server panel", async () => {
+  const h = await harness();
+  let handed: unknown = null;
+  (h.buds as unknown as { setPanel(p: unknown): void }).setPanel = (p) => {
+    handed = p;
+  };
+  await h.manager.start();
+  await h.manager.bindBuds(foundBuds);
+  await tick(5);
+  h.buds.emit("firmware", {});
+  await tick(5);
+  expect(handed).toBe(useBudsStore.getState().panel);
+});
+
+test("a drop during a connect attempt is retried", async () => {
+  let up = false;
+  let attempts = 0;
+  const supervisor = new ConnectionSupervisor({
+    connect: async () => {
+      attempts++;
+      if (attempts === 2) up = true;
+    },
+    isUp: () => up,
+    canTry: () => true,
+    onFailure: () => {},
+    onRetry: () => {},
+    now: Date.now,
+    delays: [1],
+  });
+  supervisor.enable();
+  await tick(10);
+  expect(attempts).toBe(2);
+  supervisor.disable();
+});
+
+describe("a connect that hangs", () => {
+  const hanging = (overrides: { deadlineMs?: number } = {}) => {
+    const state = { attempts: 0, failures: [] as unknown[], hang: true };
+    const supervisor = new ConnectionSupervisor({
+      connect: () => {
+        state.attempts++;
+        return state.hang ? new Promise<void>(() => {}) : Promise.resolve();
+      },
+      isUp: () => false,
+      canTry: () => true,
+      onFailure: (error) => state.failures.push(error),
+      onRetry: () => {},
+      now: Date.now,
+      delays: [1],
+      ...overrides,
+    });
+    return { state, supervisor };
+  };
+
+  test("is given up on at the deadline and retried", async () => {
+    const { state, supervisor } = hanging({ deadlineMs: 5 });
+    supervisor.enable();
+    await tick(30);
+    expect(state.failures[0]).toBeInstanceOf(ConnectDeadlineError);
+    expect(state.attempts).toBeGreaterThan(1);
+    supervisor.disable();
+  });
+
+  test("can't block the next attempt once Bluetooth went off", async () => {
+    const { state, supervisor } = hanging();
+    supervisor.enable();
+    supervisor.nudge();
+    expect(state.attempts).toBe(1);
+    supervisor.abort();
+    state.hang = false;
+    supervisor.nudge();
+    expect(state.attempts).toBe(2);
+    supervisor.disable();
+  });
+});
+
+describe("ready monitor", () => {
+  test("follows bind and unbind, and carries the setting", async () => {
+    const h = await harness({ budsReadyNotify: false });
+    await h.manager.start();
+    await h.manager.bindBuds(foundBuds);
+    await tick(5);
+    expect(h.native.readyConfig.at(-1)).toEqual({
+      enabled: false,
+      address: "BB",
+      classicMac: "CC:CC",
+    });
+    await h.manager.unbind("buds");
+    await tick(5);
+    expect(h.native.readyConfig.at(-1)).toMatchObject({ address: null, classicMac: null });
+  });
+
+  test("native code hears the link state, so nothing fires while connected", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindBuds(foundBuds);
+    await tick(5);
+    expect(h.native.linkUp.at(-1)).toBe(true);
+    await h.buds.disconnect();
+    expect(h.native.linkUp.at(-1)).toBe(false);
+  });
+});
+
+test("the ongoing notification only updates when its status changes", async () => {
+  const h = await harness();
+  await h.manager.start();
+  await h.manager.bindWatch(foundWatch);
+  await tick(5);
+  const statuses = () => h.native.log.filter((e) => Array.isArray(e) && e[0] === "status").length;
+  const before = statuses();
+  await h.manager.updateService();
+  await h.manager.updateService();
+  expect(statuses()).toBe(before);
+});
+
+describe("notification status", () => {
+  const statuses = (h: Harness) =>
+    h.native.log
+      .filter((e): e is [string, DeviceStatus] => Array.isArray(e) && e[0] === "status")
+      .map(([, status]) => status);
+
+  test("a disconnected device keeps the last values from before the restart", async () => {
+    const h = await harness();
+    h.native.service.stored = {
+      watch: {
+        name: "GT",
+        connection: "connected",
+        battery: { percent: 61, charging: true },
+        steps: 500,
+        stepsDay: "20260101",
+        heartRate: 66,
+      },
+    };
+    await h.repos.devices.save({
+      kind: "watch",
+      deviceId: "WW",
+      modelId: 47860,
+      name: "GT",
+      productName: "QCY Active GT",
+      classicMac: null,
+      otherMac: null,
+      colorIndex: null,
+      firmwareVersion: null,
+      boundAt: 1,
+      lastConnectedAt: null,
+      lastBattery: null,
+    });
+    h.watch.failConnect = true;
+    await h.manager.start();
+    const started = h.native.log.find((e) => Array.isArray(e) && e[0] === "start") as [
+      string,
+      DeviceStatus,
+    ];
+    expect(started[1].watch).toMatchObject({
+      connection: "disconnected",
+      battery: { percent: 61 },
+      steps: 500,
+      heartRate: 66,
+    });
+    expect(started[1].watch?.battery?.charging).toBeUndefined();
+  });
+
+  test("an EQ change never touches the notification", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindBuds(foundBuds);
+    await tick(5);
+    const before = statuses(h).length;
+    h.buds.emit("eq", {});
+    h.buds.emit("eq", {});
+    await tick(5);
+    expect(statuses(h)).toHaveLength(before);
+  });
+
+  test("the ANC button takes the screens' path with the panel's command", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindBuds(foundBuds);
+    await tick(5);
+    h.native.fire("notificationAction", { action: "anc", mode: "transparency" });
+    const anc = useBudsStore.getState().panel.anc!;
+    expect(h.anc).toEqual([anc.modes.find((m) => m.key === "transparency")!.defaultCmd]);
+  });
+
+  test("a button with its device gone does nothing", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindBuds(foundBuds);
+    await tick(5);
+    await h.buds.disconnect();
+    h.native.fire("notificationAction", { action: "anc", mode: "normal" });
+    h.native.fire("notificationAction", { action: "sync" });
+    await tick(5);
+    expect(h.anc).toEqual([]);
+    expect(useDeviceStore.getState().syncing).toBe(false);
+  });
+
+  test("the sync button runs a sync", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    const before = useDeviceStore.getState().lastSyncAt;
+    await tick(2);
+    h.native.fire("notificationAction", { action: "sync" });
+    await tick(5);
+    expect(useDeviceStore.getState().lastSyncAt).toBeGreaterThan(before!);
+  });
+});
+
+describe("state that must not stick", () => {
+  test("a drop while the first bind is saving is not painted over with connected", async () => {
+    const h = await harness();
+    await h.manager.start();
+    let finishSave = () => {};
+    const { save } = h.repos.devices;
+    h.repos.devices.save = async (device) => {
+      await new Promise<void>((resolve) => (finishSave = resolve));
+      await save.call(h.repos.devices, device);
+    };
+    const binding = h.manager.bindWatch(foundWatch);
+    await tick(1);
+    h.watch.setState("disconnected");
+    const connects = h.watch.connects;
+    finishSave();
+    await binding;
+    await tick(1);
+    expect(h.watch.connects).toBe(connects + 1);
+    expect(useDeviceStore.getState().watch.phase).toBe("connected");
+  });
+
+  test("isUp asks the client, not the store", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    // The store still says connected, as it would after a lost state event.
+    h.watch.state = "disconnected";
+    const connects = h.watch.connects;
+    h.manager.onForeground();
+    await tick(1);
+    expect(h.watch.connects).toBe(connects + 1);
+  });
+
+  test("unbind waits for a running sync, so its cursors cannot outlive the watch", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    let finishFitness = () => {};
+    const { syncFitness } = h.watch;
+    h.watch.syncFitness = async () => {
+      await new Promise<void>((resolve) => (finishFitness = resolve));
+      return syncFitness.call(h.watch);
+    };
+    const syncing = h.manager.syncNow();
+    await tick(1);
+    const unbinding = h.manager.unbind("watch");
+    await tick(1);
+    finishFitness();
+    await Promise.all([syncing, unbinding]);
+    expect(await h.repos.devices.cursors()).toEqual({
+      fitness: null,
+      sleep: null,
+      stress: null,
+    });
+  });
+
+  test("a lost adapter event is noticed on foreground", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    h.watch.setState("disconnected");
+    useDeviceStore.setState({ bluetooth: "off" });
+    const connects = h.watch.connects;
+    h.manager.onForeground();
+    await tick(2);
+    expect(useDeviceStore.getState().bluetooth).toBe("on");
+    expect(h.watch.connects).toBeGreaterThan(connects);
+  });
+
+  test("the adapter going off unnoticed resets the sessions on foreground", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    h.native.native.classicBluetooth.getAdapterState = () => "off";
+    h.manager.onForeground();
+    await tick(1);
+    expect(useDeviceStore.getState().bluetooth).toBe("off");
+    expect(h.watch.disposed).toBe(true);
+    expect(useDeviceStore.getState().watch.phase).toBe("disconnected");
+  });
+
+  test("a sync that times out makes the watch prove it is alive", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    h.watch.getMotionSummaryData = async () => {
+      throw new WatchTimeoutError("summary");
+    };
+    await h.manager.syncNow();
+    expect(h.watch.alive).toBe(1);
+  });
+
+  test("an adapter reset goes through dispose for the buds too, and stops their periodic state", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindBuds(foundBuds);
+    await tick(5);
+    h.native.fire("bluetoothAdapterState", { state: "off" });
+    await tick(1);
+    expect(h.buds.disposed).toBe(true);
+    expect(h.native.linkUp.at(-1)).toBe(false);
+  });
+});
+
+describe("supervisor edge cases", () => {
+  const options = (connect: () => Promise<void>) => ({
+    connect,
+    isUp: () => false,
+    canTry: () => true,
+    failures: [] as unknown[],
+    onFailure(error: unknown) {
+      this.failures.push(error);
+    },
+    onRetry() {},
+    now: () => 0,
+    delays: [10_000],
+  });
+
+  test("disable abandons the attempt: a late failure is nobody's", async () => {
+    let fail: (error: Error) => void = () => {};
+    const o = options(() => new Promise<void>((_, reject) => (fail = reject)));
+    const supervisor = new ConnectionSupervisor(o);
+    supervisor.enable();
+    supervisor.disable();
+    fail(new Error("late"));
+    await tick(1);
+    expect(o.failures).toEqual([]);
+  });
+
+  test("enable right after disable starts a fresh attempt", async () => {
+    let attempts = 0;
+    const o = options(() => {
+      attempts++;
+      return new Promise<void>(() => {});
+    });
+    const supervisor = new ConnectionSupervisor(o);
+    supervisor.enable();
+    supervisor.disable();
+    supervisor.enable();
+    expect(attempts).toBe(2);
+    supervisor.abort();
+  });
+});
+
+describe("boot retried", () => {
+  test("a failure after subscribing does not subscribe twice", async () => {
+    const h = await harness();
+    const { native } = h.native;
+    const counts = new Map<string, number>();
+    const { addListener } = native;
+    native.addListener = ((event: string, listener: never) => {
+      counts.set(event, (counts.get(event) ?? 0) + 1);
+      return (addListener as (e: string, l: never) => { remove(): void })(event, listener);
+    }) as typeof native.addListener;
+    const { getStatus } = native.foregroundService;
+    native.foregroundService.getStatus = () => {
+      native.foregroundService.getStatus = getStatus;
+      throw new Error("native not ready");
+    };
+    await expect(h.manager.start()).rejects.toThrow("native not ready");
+    await h.manager.start();
+    expect([...counts.values()].every((count) => count === 1)).toBe(true);
+    expect(counts.get("bluetoothAdapterState")).toBe(1);
+  });
+});
+
+describe("updateBudsDetails", () => {
+  test("keeps what was written meanwhile, and both of two overlapping edits", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindBuds(foundBuds);
+    await tick(5);
+    const { get } = h.repos.devices;
+    h.repos.devices.get = async (kind) => {
+      const row = await get.call(h.repos.devices, kind);
+      await h.repos.devices.update("buds", { lastBattery: 11 });
+      return row;
+    };
+    await Promise.all([
+      h.manager.updateBudsDetails({ name: "Mine" }),
+      h.manager.updateBudsDetails({ colorIndex: 3 }),
+    ]);
+    h.repos.devices.get = get;
+    expect(await h.repos.devices.get("buds")).toMatchObject({
+      name: "Mine",
+      colorIndex: 3,
+      lastBattery: 11,
+    });
+    expect(useDeviceStore.getState().buds.bound).toMatchObject({ name: "Mine", colorIndex: 3 });
+  });
+
+  test("an edit that lands after unbind does not bring the device back", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindBuds(foundBuds);
+    await tick(5);
+    const editing = h.manager.updateBudsDetails({ name: "Mine" });
+    await h.manager.unbind("buds");
+    await editing;
+    expect(await h.repos.devices.get("buds")).toBeNull();
+    expect(useDeviceStore.getState().buds.bound).toBeNull();
+  });
+});

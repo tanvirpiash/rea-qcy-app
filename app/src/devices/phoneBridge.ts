@@ -1,0 +1,227 @@
+/**
+ * Phone to watch and back: notifications, calls, SMS, media, find phone. Independent of how the
+ * connection is managed: it only needs "the watch, if it can take commands now".
+ */
+
+import type { Repositories } from "../db/repositories";
+import {
+  MUSIC_CONTROL,
+  PLAY_STATE,
+  VENDOR_MESSAGE_TYPE,
+  type WatchClient,
+} from "../protocols/watch";
+import type { AppSettings } from "../store/settingsModel";
+import { useWatchStore } from "../store/watch";
+import type { NativeBridge } from "./nativeBridge";
+
+const FIND_PHONE_TIMEOUT_MS = 30_000;
+
+export interface PhoneBridgeDeps {
+  native: NativeBridge;
+  apps: Repositories["notificationApps"];
+  watch(): WatchClient | null;
+  settings(): AppSettings;
+  note(text: string): void;
+}
+
+interface CallEvent {
+  state: string;
+  number: string | null;
+  contactName: string | null;
+  wasRinging: boolean;
+}
+
+export class PhoneBridge {
+  private appTypes = new Map<string, number>();
+  private callTimer: ReturnType<typeof setTimeout> | null = null;
+  private rejectedOnWatch = false;
+
+  constructor(private readonly deps: PhoneBridgeDeps) {}
+
+  /** Native events. Once per process. */
+  start(): void {
+    const { addListener } = this.deps.native;
+    addListener("notificationPosted", (e) =>
+      this.onNotification(e.package, e.title, e.text, e.appLabel),
+    );
+    addListener("smsReceived", (e) => this.onSms(e.contactName ?? e.number, e.body));
+    addListener("callState", (e) => this.onCall(e));
+    addListener("mediaChanged", () => this.refreshNowPlaying());
+    addListener("volumeChanged", () => this.refreshNowPlaying());
+    addListener("findPhoneStopped", () => useWatchStore.setState({ findPhoneRinging: false }));
+  }
+
+  /** Requests coming from the watch. Once per client. */
+  attach(client: WatchClient): void {
+    client.on("findMyPhone", ({ ring }) => {
+      this.onFindPhone(ring).catch(this.report("find phone"));
+    });
+    client.on("incomingCallOperation", ({ operation }) => {
+      // 1 is hang up. 2 is mute: Android has no call for that outside the default dialer.
+      if (operation === 1) this.endCall();
+    });
+    client.on("incomingCallReject", ({ number, content }) => {
+      this.endCall();
+      if (number && content) void this.deps.native.sms.send(number, content).catch(() => {});
+    });
+    client.on("musicDeviceControl", ({ control }) => {
+      this.onMusicControl(control).catch(this.report("music control"));
+    });
+    client.on("musicAppStatus", () => this.refreshNowPlaying());
+  }
+
+  /** After the settings or the app list change. The filter runs natively, before JS is up. */
+  async applyNotificationFilter(): Promise<void> {
+    const apps = await this.deps.apps.list();
+    this.appTypes = new Map(apps.map((a) => [a.package, a.appType]));
+    const s = this.deps.settings();
+    await this.deps.native.notifications
+      .setFilter({
+        enabled: s.notifyMessageSwitch,
+        packages: apps.filter((a) => a.enabled).map((a) => a.package),
+        allowOthers: s.notifyOthers,
+      })
+      .catch(() => {});
+  }
+
+  private report(what: string) {
+    return (error: unknown) => this.deps.note(`${what} failed: ${String(error)}`);
+  }
+
+  private onNotification(pkg: string, title: string, text: string, appLabel?: string | null): void {
+    const type = this.appTypes.get(pkg) ?? VENDOR_MESSAGE_TYPE.other;
+    const message = watchNotificationText(title, text, appLabel);
+    // SMS has its own event: forwarding a messaging app's copy would show it twice.
+    if (!message || type === VENDOR_MESSAGE_TYPE.sms) return;
+    this.deps
+      .watch()
+      ?.sendMessage({ type, ...message, sourcePackage: pkg, vibrate: true })
+      .catch(this.report("notification"));
+  }
+
+  private onSms(sender: string, body: string): void {
+    if (!this.deps.settings().smsRemind) return;
+    this.deps
+      .watch()
+      ?.sendMessage({
+        type: VENDOR_MESSAGE_TYPE.sms,
+        title: sender,
+        content: body,
+        sourcePackage: "",
+        vibrate: true,
+      })
+      .catch(this.report("sms"));
+  }
+
+  private endCall(): void {
+    this.rejectedOnWatch = true;
+    void this.deps.native.calls.end().catch(() => false);
+  }
+
+  private onCall(event: CallEvent): void {
+    if (this.callTimer) clearTimeout(this.callTimer);
+    this.callTimer = null;
+    const s = this.deps.settings();
+    const client = this.deps.watch();
+    const display = event.contactName ?? event.number ?? "Incoming call";
+    if (event.state === "ringing") {
+      this.rejectedOnWatch = false;
+      if (!s.callRemind) return;
+      const send = () => {
+        this.deps
+          .watch()
+          ?.notifyIncomingCall(display, event.number ?? "")
+          .catch(this.report("call"));
+      };
+      if (s.callDelayEnabled) this.callTimer = setTimeout(send, s.callDelaySeconds * 1000);
+      else send();
+      return;
+    }
+    client?.notifyHangup().catch(this.report("call end"));
+    const missed = event.state === "idle" && event.wasRinging && !this.rejectedOnWatch;
+    if (missed && s.callRemind) {
+      client?.notifyMissedCall(display, event.number ?? "").catch(this.report("missed call"));
+    }
+  }
+
+  private refreshNowPlaying(): void {
+    this.pushNowPlaying().catch(this.report("now playing"));
+  }
+
+  private async pushNowPlaying(): Promise<void> {
+    const client = this.deps.watch();
+    if (!client) return;
+    const { media } = this.deps.native;
+    const session = media.getSession();
+    const { volume, max } = media.getVolume();
+    await client
+      .setMusicPlayInfo({
+        singer: session?.artist ?? "",
+        song: session?.title ?? "",
+        playState: media.isPlaying() ? PLAY_STATE.playing : PLAY_STATE.pause,
+        maxVolume: max,
+        currentVolume: volume,
+      })
+      .catch(this.report("now playing"));
+  }
+
+  private async onMusicControl(control: number): Promise<void> {
+    const { media } = this.deps.native;
+    const { volume, max } = media.getVolume();
+    const command = mediaCommandFor(control, media.isPlaying());
+    if (command) await media.command(command);
+    else if (control === MUSIC_CONTROL.volumeUp) await media.setVolume(Math.min(max, volume + 1));
+    else if (control === MUSIC_CONTROL.volumeDown) await media.setVolume(Math.max(0, volume - 1));
+    await this.pushNowPlaying();
+    // Players report their new state a moment after a command. Without this the watch can keep
+    // the old icon until the next change.
+    setTimeout(() => this.refreshNowPlaying(), MEDIA_SETTLE_MS);
+  }
+
+  private async onFindPhone(ring: boolean): Promise<void> {
+    const { findPhone } = this.deps.native;
+    const allowed = ring && this.deps.settings().findPhoneSwitch;
+    useWatchStore.setState({ findPhoneRinging: allowed });
+    if (allowed) await findPhone.start(FIND_PHONE_TIMEOUT_MS);
+    else await findPhone.stop();
+  }
+}
+
+const MEDIA_SETTLE_MS = 600;
+
+/**
+ * Notifications may carry only a title or only text. A missing title becomes the app's name, or the
+ * text. A missing body repeats the title: every message the watch has been seen to take has both,
+ * and what it does with no body is unknown. Null when there is nothing to show.
+ */
+export function watchNotificationText(
+  title: string,
+  text: string,
+  appLabel?: string | null,
+): { title: string; content: string } | null {
+  const head = title.trim();
+  const body = text.trim();
+  if (!head && !body) return null;
+  return { title: head || appLabel?.trim() || body, content: body ? text : head };
+}
+
+/**
+ * The watch sends play or pause from the state it last knew, which goes stale when music is changed
+ * from the buds or the phone. Its button is one toggle to the user, so it follows the real state.
+ */
+export function mediaCommandFor(
+  control: number,
+  playing: boolean,
+): "play" | "pause" | "next" | "previous" | null {
+  switch (control) {
+    case MUSIC_CONTROL.play:
+    case MUSIC_CONTROL.pause:
+      return playing ? "pause" : "play";
+    case MUSIC_CONTROL.next:
+      return "next";
+    case MUSIC_CONTROL.previous:
+      return "previous";
+    default:
+      return null;
+  }
+}
