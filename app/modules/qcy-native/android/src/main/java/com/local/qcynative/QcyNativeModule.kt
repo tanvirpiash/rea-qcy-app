@@ -2,7 +2,6 @@ package com.local.qcynative
 
 import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
-import android.content.ActivityNotFoundException
 import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
@@ -356,18 +355,6 @@ class QcyNativeModule : Module() {
 
     AsyncFunction("requestIgnoreBatteryOptimizations") {
       launch(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri()))
-    }
-
-    // Some phones (vivo's Funtouch) answer the request above with their own battery page, whose
-    // switch never sets the exemption. This list does, through "Don't optimize". False when the
-    // phone has no such screen.
-    AsyncFunction("openBatteryOptimizationList") {
-      try {
-        launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        true
-      } catch (e: ActivityNotFoundException) {
-        false
-      }
     }
 
     // Find phone

@@ -60,9 +60,8 @@ export default function Permissions() {
   const { health, failed, refresh } = usePermissionHealth();
   const bluetooth = useDeviceStore((s) => s.bluetooth);
   const [skipped, setSkipped] = useState<string[]>([]);
-  // Still off after Android's request means the phone showed its own page: offer the list next.
+  // Still off after Android's request means the phone showed its own page: say what to tap there.
   const [batteryTried, setBatteryTried] = useState(false);
-  const [noBatteryList, setNoBatteryList] = useState(false);
 
   if (failed) {
     return (
@@ -85,7 +84,7 @@ export default function Permissions() {
     );
   }
 
-  const batteryStage = noBatteryList ? "noList" : batteryTried ? "list" : "request";
+  const batteryStage = batteryTried ? "retry" : "request";
   const items = permissionItems(health, batteryStage);
   const missing = items.filter((item) => !item.granted);
   const essential = missingEssential(items);
@@ -95,8 +94,7 @@ export default function Permissions() {
     haptic.select();
     if (item.action === "battery") setBatteryTried(true);
     try {
-      const opened = await runPermissionAction(item.action);
-      if (item.action === "batteryList") setNoBatteryList(!opened);
+      await runPermissionAction(item.action);
     } catch {
       toast("Could not open that setting");
     }

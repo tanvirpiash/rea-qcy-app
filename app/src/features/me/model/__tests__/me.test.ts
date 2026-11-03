@@ -146,19 +146,18 @@ describe("permissions", () => {
     expect(nextMissing(items, ["batteryExempt", "notificationAccess"])).toBeNull();
   });
 
-  test("the battery item moves on when the phone's own page cannot grant it", () => {
-    const battery = (stage?: "request" | "list" | "noList") =>
+  test("after a try that left battery off, the card says what to tap on the phone's page", () => {
+    const battery = (stage?: "request" | "retry") =>
       permissionItems(health, stage).find((item) => item.key === "batteryExempt")!;
     expect(battery()).toMatchObject({ action: "battery" });
     expect(battery().actionLabel).toBeUndefined();
-    expect(battery("list")).toMatchObject({
-      action: "batteryList",
-      actionLabel: "Open battery optimization",
+    expect(battery("retry")).toMatchObject({
+      action: "battery",
+      actionLabel: "Open battery settings",
     });
-    expect(battery("list").steps).toContain("Don't optimize");
-    expect(battery("noList").steps).toContain("adb shell dumpsys deviceidle whitelist");
+    expect(battery("retry").steps).toContain("choose Unrestricted");
     // The list row keeps saying what it is for, whatever the stage.
-    expect(battery("list").why).toBe(battery().why);
+    expect(battery("retry").why).toBe(battery().why);
   });
 });
 

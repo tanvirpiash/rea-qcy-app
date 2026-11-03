@@ -2,20 +2,15 @@
 
 import type { PermissionHealth } from "@/permissions";
 
-export type PermissionAction =
-  | "core"
-  | "notificationAccess"
-  | "battery"
-  | "batteryList"
-  | "calls"
-  | "sms";
+export type PermissionAction = "core" | "notificationAccess" | "battery" | "calls" | "sms";
 
 /**
- * How far the battery exemption got. Android's request grants it on most phones. Some (vivo's
- * Funtouch) answer it with their own battery page, whose switch never sets it: then the Battery
- * optimization list does. A phone without that list leaves only adb.
+ * How far the battery exemption got. Android's request grants it on most phones. Funtouch 15 (the
+ * owner's iQOO Z7s) answers it with App battery usage instead, where the switch alone means
+ * Optimized: Unrestricted sits behind the row's label (checked over adb, 2026-11-03). After one
+ * try that left it off, the card says exactly that.
  */
-export type BatteryStage = "request" | "list" | "noList";
+export type BatteryStage = "request" | "retry";
 
 export interface PermissionItem {
   key: keyof PermissionHealth;
@@ -32,26 +27,15 @@ export interface PermissionItem {
   essential: boolean;
 }
 
-const BATTERY_STEPS: Record<
-  BatteryStage,
-  Pick<PermissionItem, "steps" | "action" | "actionLabel">
-> = {
+const BATTERY_STEPS: Record<BatteryStage, Pick<PermissionItem, "steps" | "actionLabel">> = {
   request: {
-    action: "battery",
     steps:
       "Tap Allow. If Android asks, choose Allow. If it opens App battery usage instead, tap the words Allow background usage, not the switch, and choose Unrestricted.",
   },
-  list: {
-    action: "batteryList",
-    actionLabel: "Open battery optimization",
+  retry: {
+    actionLabel: "Open battery settings",
     steps:
-      "Your phone opened its own battery page, which cannot turn this on. In Battery optimization, show all apps, pick QCY and choose Don't optimize.",
-  },
-  noList: {
-    action: "batteryList",
-    actionLabel: "Try again",
-    steps:
-      "This phone has no Battery optimization list. Set it over USB instead: adb shell dumpsys deviceidle whitelist +com.local.qcyapp",
+      "Still off: the switch alone only gives Optimized. On App battery usage, tap the words Allow background usage, not the switch, then choose Unrestricted.",
   },
 };
 
@@ -82,6 +66,7 @@ export function permissionItems(
       why: "Stops Android pausing the connection to your watch and buds.",
       ...BATTERY_STEPS[batteryStage],
       granted: h.batteryExempt,
+      action: "battery",
       essential: true,
     },
     {

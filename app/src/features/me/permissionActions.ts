@@ -17,26 +17,22 @@ export const openAppInfo = () => notifications.openAppDetailsSettings();
 export const openBluetooth = () => classicBluetooth.openSettings();
 export const openNotificationAccess = () => notifications.openListenerSettings();
 
-/** False only for a list the phone does not have. */
-export async function runPermissionAction(action: PermissionAction): Promise<boolean> {
+export async function runPermissionAction(action: PermissionAction): Promise<void> {
   switch (action) {
     case "core":
       await requestCorePermissions();
-      return true;
+      return;
     case "notificationAccess":
       await openNotificationAccess();
-      return true;
+      return;
     case "battery":
       await battery.requestIgnoreOptimizations();
-      return true;
-    case "batteryList":
-      return battery.openOptimizationList();
+      return;
     case "calls":
       await requestPermissions("calls");
-      return true;
+      return;
     case "sms":
       await requestPermissions("sms");
-      return true;
   }
 }
 

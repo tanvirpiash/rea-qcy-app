@@ -78,8 +78,6 @@ declare class QcyNativeModule extends NativeModule<QcyEvents> {
 
   isIgnoringBatteryOptimizations(): boolean;
   requestIgnoreBatteryOptimizations(): Promise<void>;
-  /** False when the phone has no Battery optimization list. */
-  openBatteryOptimizationList(): Promise<boolean>;
 
   isMediaPlaying(): boolean;
   startFindPhone(timeoutMs: number): Promise<void>;
@@ -276,7 +274,6 @@ export const classicBluetooth = {
 export const battery = {
   isIgnoringOptimizations: () => native.isIgnoringBatteryOptimizations(),
   requestIgnoreOptimizations: () => native.requestIgnoreBatteryOptimizations(),
-  openOptimizationList: () => native.openBatteryOptimizationList(),
 };
 
 export const findPhone = {
