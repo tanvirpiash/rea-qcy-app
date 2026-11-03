@@ -192,7 +192,16 @@ export function Chip({ label, leading, selected, onPress }: ChipProps) {
       }}
     >
       {leading}
-      <Text variant="label" tone={selected ? "onAccent" : "text"}>
+      {/*
+       * One line, sized to the text. Android's default high-quality breaking measured "Classic
+       * clock" too narrow, so it wrapped, and "Modern and simple" too wide, leaving a gap.
+       */}
+      <Text
+        variant="label"
+        tone={selected ? "onAccent" : "text"}
+        numberOfLines={1}
+        textBreakStrategy="simple"
+      >
         {label}
       </Text>
     </ScalePressable>

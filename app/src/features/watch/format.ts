@@ -63,14 +63,21 @@ export const removeAlarm = (alarms: readonly Alarm[], index: number): Alarm[] =>
 export const realAlarms = (alarms: readonly Alarm[]): Alarm[] =>
   alarms.filter((a) => a.enable || a.hour !== 0 || a.minute !== 0 || a.cycle !== 0 || !!a.name);
 
+/** How long ago a sync was, short enough for a tile: "Just now", "5 min ago", "Never". */
+export function syncAgeText(at: number | null, now: number): string {
+  if (at === null) return "Never";
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return `${Math.floor(hours / 24)} d ago`;
+}
+
 export function lastSyncText(at: number | null, now: number): string {
   if (at === null) return "Not synced yet";
-  const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return "Synced just now";
-  if (minutes < 60) return `Synced ${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `Synced ${hours} h ago`;
-  return `Synced ${Math.floor(hours / 24)} d ago`;
+  const age = syncAgeText(at, now);
+  return `Synced ${age === "Just now" ? "just now" : age}`;
 }
 
 /** Keeps the digits and a leading +. */

@@ -13,6 +13,7 @@ import {
   showCard,
   visibleCards,
 } from "../cards";
+import { TODAY_CARDS } from "@/store/settingsModel";
 import { clampMonth, cycleOutlook, localMidnightSeconds, monthGrid, validateCycle } from "../cycle";
 import { weekdayLetter } from "../format";
 import { ageLabel, clockLabel, formatMinutes, heightText, weightText } from "../format";
@@ -58,6 +59,7 @@ describe("cards", () => {
     expect(showCard(["sleep"], "heart")).toEqual(["sleep", "heart"]);
     expect(showCard(["sleep"], "sleep")).toEqual(["sleep"]);
     expect(hiddenCards(["rings", "heart", "sleep", "spo2", "stress", "cycle"], "female")).toEqual([
+      "watchStatus",
       "budsControl",
       "weather",
     ]);
@@ -75,6 +77,18 @@ describe("cards", () => {
       "cycle",
     ]);
   });
+  test("the watch card follows the watch, before the buds card by default", () => {
+    const all = ["rings", "watchStatus", "budsControl"] as const;
+    expect(visibleCards(all, { watchBound: true, budsBound: true, gender: "male" })).toEqual([
+      ...all,
+    ]);
+    expect(visibleCards(all, { watchBound: false, budsBound: true, gender: "male" })).toEqual([
+      "budsControl",
+    ]);
+    expect(TODAY_CARDS.slice(0, 3)).toEqual(["rings", "watchStatus", "budsControl"]);
+    expect(bentoRows(all)).toEqual([["rings"], ["watchStatus"], ["budsControl"]]);
+  });
+
   test("the cycle card follows the profile", () => {
     const all = ["rings", "cycle", "weather"] as const;
     const state = { watchBound: true, budsBound: false };

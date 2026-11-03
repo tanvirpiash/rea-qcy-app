@@ -132,7 +132,7 @@ export default function Permissions() {
             Next
           </Text>
           <Text variant="heading">{next.title}</Text>
-          <Text tone="muted">{next.why}</Text>
+          <Text tone="muted">{next.steps ?? next.why}</Text>
           <Button label="Allow" onPress={() => void act(next)} />
           <Button
             label="Skip for now"

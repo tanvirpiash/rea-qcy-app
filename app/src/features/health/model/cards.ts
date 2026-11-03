@@ -5,10 +5,16 @@ import { TODAY_CARDS, type TodayCard } from "@/store/settingsModel";
 
 import { cycleAvailable } from "./cycle";
 
-const FULL_WIDTH: ReadonlySet<TodayCard> = new Set(["rings", "budsControl", "cycle"]);
+const FULL_WIDTH: ReadonlySet<TodayCard> = new Set([
+  "rings",
+  "watchStatus",
+  "budsControl",
+  "cycle",
+]);
 
 export const CARD_TITLES: Record<TodayCard, string> = {
   rings: "Activity rings",
+  watchStatus: "Watch",
   budsControl: "Buds ANC",
   heart: "Heart rate",
   sleep: "Sleep",
@@ -40,11 +46,18 @@ export function bentoRows(cards: readonly TodayCard[]): BentoRow[] {
   return rows;
 }
 
-const WATCH_CARDS: ReadonlySet<TodayCard> = new Set(["rings", "heart", "sleep", "spo2", "stress"]);
+const WATCH_CARDS: ReadonlySet<TodayCard> = new Set([
+  "rings",
+  "watchStatus",
+  "heart",
+  "sleep",
+  "spo2",
+  "stress",
+]);
 
 const allowed = (card: TodayCard, gender: Gender) => card !== "cycle" || cycleAvailable(gender);
 
-/** What can show right now: watch tiles need a watch, the buds card needs bound buds. */
+/** What can show right now: the watch card and tiles need a watch, the buds card bound buds. */
 export const visibleCards = (
   cards: readonly TodayCard[],
   state: { watchBound: boolean; budsBound: boolean; gender: Gender },

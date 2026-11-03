@@ -5,7 +5,7 @@ import { RefreshControl, View } from "react-native";
 import Animated, { FadeInDown, LinearTransition } from "react-native-reanimated";
 
 import { EmptyState, ListRow, Screen, toast, Section, useRefreshColors } from "@/components";
-import { DeviceGate, OfflineNote } from "@/features/devices/DeviceLink";
+import { DeviceGate } from "@/features/devices/DeviceLink";
 import { useToday } from "@/features/health/hooks";
 import { TodayBudsCard } from "@/features/buds";
 import { bentoRows, visibleCards } from "@/features/health/model/cards";
@@ -13,7 +13,6 @@ import { activeMinutes, summaryForToday, todayActivity } from "@/features/health
 import { CustomizeSheet } from "@/features/health/today/CustomizeSheet";
 import { GoalReached } from "@/features/health/today/GoalReached";
 import { RingsCard } from "@/features/health/today/RingsCard";
-import { StatusStrip } from "@/features/health/today/StatusStrip";
 import {
   CycleCard,
   HeartTile,
@@ -25,6 +24,7 @@ import {
 } from "@/features/health/today/Tiles";
 import { useOpen } from "@/features/health/ui";
 import { pullSync } from "@/features/watch/session";
+import { TodayWatchCard } from "@/features/watch/TodayWatchCard";
 import { missingEssential, permissionItems } from "@/features/me/model/permissions";
 import { usePermissionHealth } from "@/features/me/permissionActions";
 import { haptic } from "@/lib/haptics";
@@ -118,6 +118,8 @@ export default function Today() {
             onLongPress={openCustomise}
           />
         );
+      case "watchStatus":
+        return <TodayWatchCard onLongPress={openCustomise} />;
       case "budsControl":
         return <TodayBudsCard onLongPress={openCustomise} />;
       case "heart":
@@ -145,8 +147,6 @@ export default function Today() {
         <RefreshControl {...refreshColors} refreshing={pulling} onRefresh={() => void sync()} />
       }
     >
-      {watchBound && <StatusStrip />}
-      {watchBound && <OfflineNote />}
       {watchBound && !profileDone && (
         <Section>
           <ListRow

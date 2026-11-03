@@ -7,7 +7,10 @@ export type PermissionAction = "core" | "notificationAccess" | "battery" | "call
 export interface PermissionItem {
   key: keyof PermissionHealth;
   title: string;
+  /** What it is for, in the health check list whether granted or not. */
   why: string;
+  /** How to grant it, on the Next card, when that takes more than the system prompt. */
+  steps?: string;
   granted: boolean;
   action: PermissionAction;
   /** Without it the app cannot do its main job. */
@@ -35,7 +38,11 @@ export function permissionItems(h: PermissionHealth): PermissionItem[] {
     {
       key: "batteryExempt",
       title: "Unrestricted battery",
-      why: "Tap Allow, then accept the system dialog, so Android doesn't pause the connection. The Allow background usage switch alone isn't enough.",
+      why: "Stops Android pausing the connection to your watch and buds.",
+      // Some phones open the App battery usage page instead of the dialog. Its switch alone only
+      // gives Optimized, which still counts as off: the choice sits behind the label.
+      steps:
+        "Tap Allow. If Android asks, choose Allow. If it opens App battery usage instead, tap the words Allow background usage, not the switch, and choose Unrestricted.",
       granted: h.batteryExempt,
       action: "battery",
       essential: true,

@@ -5,6 +5,7 @@ import {
   clockText,
   freeSlot,
   lastSyncText,
+  syncAgeText,
   minuteText,
   realAlarms,
   removeAlarm,
@@ -83,6 +84,10 @@ describe("other", () => {
     expect(lastSyncText(0, 30_000)).toBe("Synced just now");
     expect(lastSyncText(0, 5 * 60_000)).toBe("Synced 5 min ago");
     expect(lastSyncText(0, 3 * 3_600_000)).toBe("Synced 3 h ago");
+    expect(syncAgeText(null, 0)).toBe("Never");
+    expect(syncAgeText(0, 30_000)).toBe("Just now");
+    expect(syncAgeText(0, 5 * 60_000)).toBe("5 min ago");
+    expect(syncAgeText(0, 2 * 86_400_000)).toBe("2 d ago");
   });
 
   test("phone numbers keep digits and plus", () => {

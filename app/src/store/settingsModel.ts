@@ -5,6 +5,7 @@ const d = PRODUCTS.watch;
 
 export const TODAY_CARDS = [
   "rings",
+  "watchStatus",
   "budsControl",
   "heart",
   "sleep",

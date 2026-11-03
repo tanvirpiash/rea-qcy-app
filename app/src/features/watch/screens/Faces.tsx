@@ -39,6 +39,7 @@ import { GUTTER, ICON_STROKE, iconSize, radius, space, useTheme } from "../../..
 import {
   clearFaceJob,
   isCurrentFace,
+  isAddedFace,
   isDeletableFace,
   isPhotoFace,
   needsReplacement,
@@ -146,9 +147,7 @@ function FaceRow({ face, card }: { face: WatchFaceInfo; card?: DialCard }) {
     ? `Face ${card.name}`
     : isPhotoFace(face)
       ? "Photo face"
-      : isDeletableFace(face)
-        ? "Downloaded face"
-        : "Built-in face";
+      : "Downloaded face";
   return (
     <View
       style={{
@@ -196,7 +195,7 @@ function FaceRow({ face, card }: { face: WatchFaceInfo; card?: DialCard }) {
 }
 
 function Installed() {
-  const installed = useFaceStore((s) => s.installed);
+  const installed = useFaceStore((s) => s.installed).filter(isAddedFace);
   const loading = useFaceStore((s) => s.loading);
   const loadFailed = useFaceStore((s) => s.loadFailed);
   const online = useWatchOnline();
@@ -213,6 +212,8 @@ function Installed() {
       />
     );
   }
+  // Built-in faces only: nothing added from the phone to list.
+  if (installed.length === 0) return null;
   return (
     <Section title={online ? "On your watch" : "On your watch, last known"}>
       {installed.map((face) => (
