@@ -1,6 +1,9 @@
 /**
  * Launcher icon, adaptive layers, splash and notification icon. All from one Lucide glyph, read from
- * the installed package so it stays the real thing, in the design system's accent on #0B0D10.
+ * the installed package so it stays the real thing. The launcher icon is ink on a full accent field,
+ * so any launcher mask shape is lime to its edge: a disc on a dark field showed as a dark frame
+ * inside rounded-square masks (owner, 2026-11-03). Splash icons keep the disc, which Android's
+ * splash screen masks to a circle anyway.
  *
  *   bun scripts/generate-icons.ts
  */
@@ -26,6 +29,8 @@ const SIZE = 1024;
 const DISC = 0.586;
 /** Glyph size relative to the disc. */
 const GLYPH_IN_DISC = 0.65;
+/** Glyph size on the full-bleed launcher icon, inside the 61% every mask keeps. */
+const LAUNCHER_GLYPH = 0.46;
 
 const nodes = lucideNodes(GLYPH);
 
@@ -48,17 +53,17 @@ function png(name: string, body: string): void {
   writeFileSync(join(IMAGES, name), new Resvg(svg).render().asPng());
 }
 
-const backdrop = `<rect width="${SIZE}" height="${SIZE}" fill="${BACKGROUND}"/>`;
+const field = (color: string) => `<rect width="${SIZE}" height="${SIZE}" fill="${color}"/>`;
 
 const mark = (scale: number, disc: string, ink: string): string =>
   `<circle cx="${SIZE / 2}" cy="${SIZE / 2}" r="${(SIZE * scale) / 2}" fill="${disc}"/>` +
   glyph(ink, scale * GLYPH_IN_DISC);
 
-png("icon.png", backdrop + mark(DISC, ACCENT_DARK, BACKGROUND));
-png("android-icon-foreground.png", mark(DISC, ACCENT_DARK, BACKGROUND));
-png("android-icon-background.png", backdrop);
+png("icon.png", field(ACCENT_DARK) + glyph(BACKGROUND, LAUNCHER_GLYPH));
+png("android-icon-foreground.png", glyph(BACKGROUND, LAUNCHER_GLYPH));
+png("android-icon-background.png", field(ACCENT_DARK));
 // Themed icons tint a single colour, so the disc would swallow the glyph.
-png("android-icon-monochrome.png", glyph("#FFFFFF", DISC));
+png("android-icon-monochrome.png", glyph("#FFFFFF", LAUNCHER_GLYPH));
 png("splash-icon-dark.png", mark(0.8, ACCENT_DARK, BACKGROUND));
 png("splash-icon-light.png", mark(0.8, ACCENT_LIGHT, "#FFFFFF"));
 
