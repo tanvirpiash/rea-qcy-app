@@ -11,6 +11,7 @@ import {
   notifications,
   sms,
 } from "../../modules/qcy-native";
+import { onlineManager } from "@tanstack/react-query";
 import notificationApps from "../data/notification_apps.json";
 import { attachWireLogStore, getBleCentral, wireLog } from "../ble";
 import { fetchControlPanel, fetchWeather, toWatchWeather, wireQueryRuntime } from "../cloud";
@@ -106,6 +107,9 @@ async function create(): Promise<DeviceManager> {
     if (impact.weatherPlace) void created.pushWeather(true);
     if (impact.budsReady) created.requestReadyMonitorUpdate();
     if (settings.stepTask !== previous.stepTask) created.refreshStatus();
+  });
+  onlineManager.subscribe((online) => {
+    if (online) created.retryWeather();
   });
   useProfileStore.subscribe((profile, previous) => {
     created.requestReconcile();

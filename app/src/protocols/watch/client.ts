@@ -12,7 +12,6 @@ import type {
   WireLog,
 } from "../../ble/types";
 import { nullWireLog } from "../../ble/types";
-import { hex } from "../../lib/bytes";
 import { withDeadline } from "../../lib/deadline";
 import {
   effectiveMaxPacket,
@@ -68,7 +67,7 @@ import {
   syncWorkouts,
   type WorkoutSyncResult,
 } from "./sync";
-import { sleep, type WatchSession, WatchTransport } from "./transport";
+import { hexPrefix, sleep, type WatchSession, WatchTransport } from "./transport";
 
 export type WatchConnectionState =
   | "disconnected"
@@ -113,17 +112,6 @@ export interface ClientEventMap extends WatchEventMap {
 
 type Outcome = { kind: "ready"; accountStatus: number } | { kind: "restart" };
 
-const describeChar = (c: GattCharacteristic): string => {
-  const flags = [
-    c.isReadable && "read",
-    c.isWritableWithResponse && "write",
-    c.isWritableWithoutResponse && "writeNoResponse",
-    c.isNotifiable && "notify",
-    c.isIndicatable && "indicate",
-  ].filter(Boolean);
-  return `${c.serviceUuid} ${c.uuid} [${flags.join(",")}]`;
-};
-
 export class WatchClient {
   private readonly userId: string;
   private readonly wireLog: WireLog;
@@ -139,13 +127,15 @@ export class WatchClient {
   private stateValue: WatchConnectionState = "disconnected";
   private connecting: Promise<ConnectResult> | null = null;
   private functions: FunctionLists = parseFunctionLists(Uint8Array.of(), Uint8Array.of());
-  private hasLoggedUnknowns = false;
+  private hasLoggedCapabilities = false;
   private userDisconnect = false;
   /** Silent and off the link for good: the link object now belongs to the next client. */
   private disposed = false;
   private expectRestart = false;
   private expectReset = false;
   private accountSent = false;
+  /** Temperature unit this session already set, so a weather push need not set it again. */
+  private sessionUnit: number | null = null;
   private reconnects = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private linkDown: (() => void) | null = null;
@@ -169,9 +159,14 @@ export class WatchClient {
     this.events = new TypedEmitter((error) =>
       this.transport.logEvent(`event listener threw: ${String(error)}`),
     );
-    this.transport.subscribe((message) => {
+    this.transport.subscribe((message, answered) => {
       try {
-        for (const event of decodeDeviceEvents(message)) this.handleEvent(event);
+        const events = decodeDeviceEvents(message);
+        // Nothing asked for it and nothing reads it: a message this app does not know yet.
+        if (events.length === 0 && !answered) {
+          this.transport.logEvent(`unhandled message ${hexPrefix(message.packet)}`, message.packet);
+        }
+        for (const event of events) this.handleEvent(event);
       } catch (error) {
         // A malformed payload is dropped, like the vendor listener (spec 7).
         this.transport.logEvent(`event decode failed: ${String(error)}`, message.packet);
@@ -294,6 +289,7 @@ export class WatchClient {
   private setState(state: WatchConnectionState): void {
     if (this.disposed || state === this.stateValue) return;
     this.stateValue = state;
+    if (state !== "ready") this.sessionUnit = null;
     this.transport.logEvent(`state ${state}`);
     this.events.emit("connectionState", state);
   }
@@ -331,6 +327,8 @@ export class WatchClient {
 
   private onLinkState(state: LinkState): void {
     if (state !== "disconnected") return;
+    const reason = this.link.dropReason;
+    if (reason !== null) this.transport.logEvent(`link down: ${reason ?? "reason unknown"}`);
     this.transport.close("link dropped");
     const notifyDown = this.linkDown;
     this.linkDown = null;
@@ -495,42 +493,32 @@ export class WatchClient {
     this.transport.maxPacket = effectiveMaxPacket(this.functions.phoneMtu, mtu);
     this.assertWanted();
     this.transport.attach(unsubscribers);
-    this.logRuntimeUnknowns(chars, command, cap35, cmd34, mtu);
+    this.logCapabilities(command, mtu);
     return chars;
   }
 
-  /** Section 9.1: what a first hardware run must capture. Logged once per client. */
-  private logRuntimeUnknowns(
-    chars: GattCharacteristic[],
-    command: GattCharacteristic,
-    cap35: Uint8Array,
-    cmd34: Uint8Array,
-    mtu: number,
-  ): void {
-    if (this.hasLoggedUnknowns) return;
-    this.hasLoggedUnknowns = true;
-    const log = (note: string, data?: Uint8Array) => this.transport.logEvent(note, data);
-    log(`unknown: GATT table has ${chars.length} characteristics`);
-    for (const c of chars) log(`unknown: gatt ${describeChar(c)}`);
-    log(
-      `unknown: 34F1 write type withResponse=${command.isWritableWithResponse} ` +
-        `withoutResponse=${command.isWritableWithoutResponse} ` +
-        `using withResponse=${this.transport.writeWithResponse}`,
-    );
-    log(`unknown: 35F1 read (${cap35.length} bytes) ${hex(cap35)}`, cap35);
-    log(`unknown: 34F1 read (${cmd34.length} bytes) ${hex(cmd34)}`, cmd34);
+  /**
+   * What this watch offers, logged once per client. Spec 9.1 asked for the full table; the first
+   * hardware log (2026-11-03) answered it, so this keeps only what can differ between firmwares.
+   */
+  private logCapabilities(command: GattCharacteristic, mtu: number): void {
+    if (this.hasLoggedCapabilities) return;
+    this.hasLoggedCapabilities = true;
     const { lists, phoneMtu, complete } = this.functions;
-    log(`unknown: function lists complete=${complete} phoneMtu=${phoneMtu} negotiatedMtu=${mtu}`);
-    lists.forEach((value, n) => {
-      if (n > 0) log(`unknown: function list ${n} = 0x${value.toString(16).padStart(6, "0")}`);
-    });
-    for (const bit of NAMED_FUNCTION_BITS) {
-      log(`unknown: ${bit.name} = ${hasFunction(lists, bit.list, bit.mask)}`);
-    }
-    log(`unknown: services ${supportedServices(lists).join(" ")}`);
-    log(`unknown: motion index flag ${this.healthExpansion ? "AA04" : "AA01"}`);
-    log(`unknown: watch face record size ${this.faceRecordSize}`);
-    log(`unknown: effective max packet ${this.transport.maxPacket}`);
+    const writes = command.isWritableWithResponse ? "with response" : "without response";
+    const supported = NAMED_FUNCTION_BITS.filter((bit) => hasFunction(lists, bit.list, bit.mask));
+    const listText = lists
+      .map((value, n) => (n > 0 ? `${n}=${value.toString(16).padStart(6, "0")}` : null))
+      .filter((entry) => entry !== null)
+      .join(" ");
+    const log = (note: string) => this.transport.logEvent(`caps: ${note}`);
+    log(
+      `mtu ${mtu} (phone ${phoneMtu}), packet ${this.transport.maxPacket}, writes ${writes}, ` +
+        `motion ${this.healthExpansion ? "AA04" : "AA01"}, face record ${this.faceRecordSize}`,
+    );
+    log(`function lists${complete ? "" : " (incomplete)"} ${listText}`);
+    log(`supports ${supported.map((bit) => bit.name).join(" ")}`);
+    log(`services ${supportedServices(lists).join(" ")}`);
   }
 
   private get healthExpansion(): boolean {
@@ -752,8 +740,9 @@ export class WatchClient {
   setWeightUnit(unit: number) {
     return this.call(settings.setWeightUnit(unit));
   }
-  setTemperatureUnit(unit: number) {
-    return this.call(weather.setTemperatureUnit(unit));
+  async setTemperatureUnit(unit: number) {
+    await this.call(weather.setTemperatureUnit(unit));
+    this.sessionUnit = unit;
   }
   setLanguage(language: number) {
     return this.call(settings.setLanguage(language));
@@ -923,10 +912,13 @@ export class WatchClient {
   setFutureWeather(future: weather.FutureWeather) {
     return this.call(weather.setFutureWeather(future));
   }
-  /** Wire order from spec 5d.8. */
+  /**
+   * Wire order from spec 5d.8. The unit goes once per session: right after a forecast the watch
+   * takes 2 to 3 s to acknowledge it (0.1 to 0.3 s otherwise, 2026-11-03 log).
+   */
   async pushWeather(today: weather.TodayWeather, future: weather.FutureWeather): Promise<void> {
     await this.setFutureWeather(future);
-    await this.setTemperatureUnit(today.unit);
+    if (this.sessionUnit !== today.unit) await this.setTemperatureUnit(today.unit);
     await this.setTodayWeather(today);
   }
 

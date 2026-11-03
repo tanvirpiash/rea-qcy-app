@@ -3,8 +3,8 @@ import { withDeadline } from "../lib/deadline";
 /**
  * Keeps one device connected while it is wanted. Attempts are driven by what actually changes
  * reachability (adapter on, app foreground, a link or advert seen natively) through `nudge`. A
- * capped backoff is the fallback while the CPU is awake and never gives up. Its timers stop while
- * the CPU sleeps, so a native alarm calls `retryIfDue`.
+ * capped backoff is the fallback while the CPU is awake, for as many retries as `timerRetries`
+ * allows. Its timers stop while the CPU sleeps, so a native alarm calls `retryIfDue`.
  */
 
 export const RECONNECT_DELAYS_MS = [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000];
@@ -24,6 +24,11 @@ export class ConnectDeadlineError extends Error {
 
 export class Backoff {
   private attempt = 0;
+
+  /** Delays handed out since the last reset. */
+  get used(): number {
+    return this.attempt;
+  }
 
   constructor(private readonly delays: readonly number[] = RECONNECT_DELAYS_MS) {}
 
@@ -67,10 +72,18 @@ export interface SupervisorOptions {
   onFailure(error: unknown): void;
   /** Epoch ms of the next attempt, null when none is pending. */
   onRetry(at: number | null): void;
-  /** An attempt started or ended. Abandoned attempts report their end when they are abandoned. */
-  onAttempt?(active: boolean): void;
+  /**
+   * An attempt started, with what started it, or ended. Abandoned attempts report their end when
+   * they are abandoned.
+   */
+  onAttempt?(active: boolean, reason?: string): void;
   now(): number;
   delays?: readonly number[];
+  /**
+   * Timer retries after a failure before only a nudge or `retryIfDue` tries again. Unlimited when
+   * left out. For a device that is out of reach for hours, where blind attempts never succeed.
+   */
+  timerRetries?: number;
   deadlineMs?: number;
 }
 
@@ -95,7 +108,7 @@ export class ConnectionSupervisor {
   /** Connect and stay connected. */
   enable(): void {
     this.wanted = true;
-    this.nudge();
+    this.nudge("start");
   }
 
   /** The user disconnected, or the device was unbound. */
@@ -105,10 +118,10 @@ export class ConnectionSupervisor {
   }
 
   /** Something suggests the device is reachable: try now instead of waiting out the backoff. */
-  nudge(): void {
+  nudge(reason = "nudge"): void {
     this.backoff.reset();
     this.cancel();
-    void this.attempt();
+    void this.attempt(reason);
   }
 
   /**
@@ -118,7 +131,7 @@ export class ConnectionSupervisor {
   retryIfDue(minGapMs: number): void {
     if (!this.seeking || this.options.now() - this.lastAttemptAt < minGapMs) return;
     this.cancel();
-    void this.attempt();
+    void this.attempt("alarm");
   }
 
   /**
@@ -151,21 +164,23 @@ export class ConnectionSupervisor {
 
   private schedule(): void {
     if (!this.wanted || this.timer || !this.options.canTry()) return;
+    if (this.backoff.used >= (this.options.timerRetries ?? Number.POSITIVE_INFINITY)) return;
     const delay = this.backoff.next();
+    const reason = `retry ${this.backoff.used} after ${Math.round(delay / 1000)} s`;
     this.options.onRetry(this.options.now() + delay);
     this.timer = setTimeout(() => {
       this.timer = null;
       this.options.onRetry(null);
-      void this.attempt();
+      void this.attempt(reason);
     }, delay);
   }
 
-  private async attempt(): Promise<void> {
+  private async attempt(reason: string): Promise<void> {
     const { connect, isUp, onFailure, onAttempt } = this.options;
     if (this.attempting || !this.seeking) return;
     this.attempting = true;
     this.lastAttemptAt = this.options.now();
-    onAttempt?.(true);
+    onAttempt?.(true, reason);
     const run = ++this.generation;
     const deadlineMs = this.options.deadlineMs ?? ATTEMPT_DEADLINE_MS;
     try {

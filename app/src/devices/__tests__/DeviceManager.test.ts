@@ -391,6 +391,7 @@ async function harness(overrides: Partial<AppSettings> = {}): Promise<Harness> {
     profile: () => DEFAULT_PROFILE,
     weather: async (_f, force) => {
       weather.calls.push(force);
+      if (weather.value instanceof Error) throw weather.value;
       return weather.value as never;
     },
     budsPanel: async () => loadBundledPanel(),
@@ -535,6 +536,20 @@ describe("bind and connect", () => {
     h.settings.autoRateCheck = !next;
     await h.manager.reconcileWatch();
     expect(h.watch.sent).toEqual([["hr", !next]]);
+  });
+
+  test("only a reset that happened forgets what the watch was sent", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    expect(await h.repos.settings.get("watch.appliedConfig")).not.toBeNull();
+    h.watch.emit("deviceReset", { success: false });
+    await tick(5);
+    expect(await h.repos.settings.get("watch.appliedConfig")).not.toBeNull();
+    h.watch.emit("deviceReset", { success: true });
+    await tick(5);
+    expect(await h.repos.settings.get("watch.appliedConfig")).toBeNull();
   });
 
   test("a change made offline waits, survives the read-back and goes out on reconnect", async () => {
@@ -916,7 +931,44 @@ describe("phone bridge", () => {
       wasRinging: true,
     });
     await tick(6);
-    expect(h.watch.sent).toEqual(["hangup"]);
+    // The watch never heard of the call, so it needs no hangup either.
+    expect(h.watch.sent).toEqual([]);
+  });
+
+  test("only a call the watch was told of is hung up on it", async () => {
+    const h = await connected();
+    h.native.fire("callState", {
+      state: "offhook",
+      number: "1",
+      contactName: null,
+      wasRinging: false,
+    });
+    h.native.fire("callState", {
+      state: "idle",
+      number: "1",
+      contactName: null,
+      wasRinging: false,
+    });
+    expect(h.watch.sent).not.toContain("hangup");
+    h.native.fire("callState", {
+      state: "ringing",
+      number: "1",
+      contactName: null,
+      wasRinging: false,
+    });
+    h.native.fire("callState", {
+      state: "offhook",
+      number: "1",
+      contactName: null,
+      wasRinging: true,
+    });
+    h.native.fire("callState", {
+      state: "idle",
+      number: "1",
+      contactName: null,
+      wasRinging: false,
+    });
+    expect(h.watch.sent.filter((e) => e === "hangup")).toHaveLength(1);
   });
 
   test("watch can reject a call and reply by sms", async () => {
@@ -952,6 +1004,29 @@ describe("phone bridge", () => {
     expect(h.watch.sent[0]).toMatchObject(["music", { singer: "A", song: "T", playState: 3 }]);
   });
 
+  test("now playing: bursts become one push, and an unchanged state is not sent again", async () => {
+    const h = await connected();
+    h.watch.sent = [];
+    h.native.fire("mediaChanged", {});
+    h.native.fire("volumeChanged", {});
+    h.native.fire("mediaChanged", {});
+    await tick(300);
+    h.native.fire("mediaChanged", {});
+    await tick(300);
+    expect(h.watch.sent.filter((e) => Array.isArray(e) && e[0] === "music")).toHaveLength(1);
+  });
+
+  test("the watch asking or opening its music screen gets the state even if unchanged", async () => {
+    const h = await connected();
+    h.native.fire("mediaChanged", {});
+    await tick(300);
+    h.watch.sent = [];
+    h.watch.emit("musicAppStatus", { status: 1 });
+    h.watch.emit("musicDeviceControl", { control: 100, volume: 8 });
+    await tick(700);
+    expect(h.watch.sent.filter((e) => Array.isArray(e) && e[0] === "music")).toHaveLength(2);
+  });
+
   test("weather: forced when the watch asks, skips the future call when absent", async () => {
     const h = await connected();
     h.weather.value = { today: { city: "x" }, future: null, pressure: 1012 };
@@ -962,6 +1037,43 @@ describe("phone bridge", () => {
     h.watch.emit("atmosPressureRequired", {});
     await tick();
     expect(h.watch.sent).toContainEqual(["pressure", 1012]);
+  });
+
+  test("weather: the watch asking again within a minute is answered by the last push", async () => {
+    const h = await connected();
+    h.weather.value = { today: { city: "x" }, future: null, pressure: 1012 };
+    h.watch.emit("weatherDataRequired", {});
+    await tick();
+    const calls = h.weather.calls.length;
+    h.watch.emit("weatherDataRequired", {});
+    await tick();
+    expect(h.weather.calls).toHaveLength(calls);
+  });
+
+  test("weather: a failed push is retried when asked, a good one is not", async () => {
+    const h = await connected();
+    h.weather.value = new Error("offline");
+    await h.manager.pushWeather(true);
+    h.weather.value = { today: { city: "x" }, future: null, pressure: 1012 };
+    h.weather.calls.length = 0;
+    h.manager.retryWeather();
+    await tick();
+    expect(h.weather.calls).toEqual([false]);
+    expect(h.watch.sent).toContainEqual(["todayWeather", { city: "x" }]);
+    h.manager.retryWeather();
+    await tick();
+    expect(h.weather.calls).toEqual([false]);
+  });
+
+  test("weather: a forced push waits for the one in flight instead of joining it", async () => {
+    const h = await connected();
+    h.weather.value = { today: { city: "x" }, future: null, pressure: 1012 };
+    h.weather.calls.length = 0;
+    const first = h.manager.pushWeather(false);
+    const joined = h.manager.pushWeather(false);
+    const forced = h.manager.pushWeather(true);
+    await Promise.all([first, joined, forced]);
+    expect(h.weather.calls).toEqual([false, true]);
   });
 
   test("weather failure does not touch the connection", async () => {
@@ -982,6 +1094,31 @@ describe("periodic sync", () => {
     await tick(5);
     return h;
   };
+
+  test("live minutes raise today's steps and the notification's", async () => {
+    const h = await connected();
+    await h.manager.syncNow();
+    expect(useWatchStore.getState().summary?.steps).toBe(100);
+    const later = Math.floor(Date.now() / 1000) + 120;
+    h.watch.emit("motionCurrentMinute", { timestamp: later, step: 40, distance: 30, calorie: 2 });
+    expect(useWatchStore.getState().summary).toMatchObject({
+      steps: 140,
+      distance: 100,
+      calories: 7,
+    });
+    h.watch.emit("motionCurrentMinute", {
+      timestamp: later + 60,
+      step: 50,
+      distance: 40,
+      calorie: 2,
+    });
+    expect(useWatchStore.getState().summary?.steps).toBe(190);
+    await tick(5);
+    const last = h.native.log.filter((e) => Array.isArray(e) && e[0] === "status").at(-1) as
+      | [string, DeviceStatus]
+      | undefined;
+    expect(last?.[1].watch?.steps).toBe(190);
+  });
 
   const drop = (h: Harness) => {
     h.watch.failConnect = true;
@@ -1375,6 +1512,95 @@ test("a drop during a connect attempt is retried", async () => {
   await tick(10);
   expect(attempts).toBe(2);
   supervisor.disable();
+});
+
+test("each attempt says what started it", async () => {
+  const reasons: (string | undefined)[] = [];
+  let now = 1_000;
+  const supervisor = new ConnectionSupervisor({
+    connect: async () => {
+      throw new Error("away");
+    },
+    isUp: () => false,
+    canTry: () => true,
+    onFailure: () => {},
+    onRetry: () => {},
+    onAttempt: (active, reason) => {
+      if (active) reasons.push(reason);
+    },
+    now: () => now,
+    delays: [1],
+    timerRetries: 1,
+  });
+  supervisor.enable();
+  await tick(10);
+  supervisor.nudge("advert");
+  await tick(10);
+  now += 500;
+  supervisor.retryIfDue(500);
+  await tick(1);
+  supervisor.disable();
+  expect(reasons).toEqual(["start", "retry 1 after 0 s", "advert", "retry 1 after 0 s", "alarm"]);
+});
+
+describe("timerRetries", () => {
+  const limited = (timerRetries?: number) => {
+    const state = { attempts: 0, now: 1_000 };
+    const supervisor = new ConnectionSupervisor({
+      connect: async () => {
+        state.attempts++;
+        throw new Error("in the case");
+      },
+      isUp: () => false,
+      canTry: () => true,
+      onFailure: () => {},
+      onRetry: () => {},
+      now: () => state.now,
+      delays: [1],
+      ...(timerRetries === undefined ? {} : { timerRetries }),
+    });
+    return { state, supervisor };
+  };
+
+  test("stop after the burst, and leave the device seeking", async () => {
+    const { state, supervisor } = limited(2);
+    supervisor.enable();
+    await tick(30);
+    expect(state.attempts).toBe(3);
+    expect(supervisor.seeking).toBe(true);
+    supervisor.disable();
+  });
+
+  test("start a new burst on a nudge", async () => {
+    const { state, supervisor } = limited(1);
+    supervisor.enable();
+    await tick(20);
+    expect(state.attempts).toBe(2);
+    supervisor.nudge();
+    await tick(20);
+    expect(state.attempts).toBe(4);
+    supervisor.disable();
+  });
+
+  test("still let the alarm try", async () => {
+    const { state, supervisor } = limited(0);
+    supervisor.enable();
+    await tick(10);
+    expect(state.attempts).toBe(1);
+    state.now += 500;
+    supervisor.retryIfDue(500);
+    await tick(10);
+    expect(state.attempts).toBe(2);
+    supervisor.disable();
+  });
+
+  test("never run out when left unset", async () => {
+    const { state, supervisor } = limited();
+    supervisor.enable();
+    await tick(40);
+    expect(state.attempts).toBeGreaterThan(5);
+    supervisor.disable();
+  });
 });
 
 describe("retryIfDue", () => {

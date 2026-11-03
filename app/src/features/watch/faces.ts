@@ -6,6 +6,7 @@
 import { create } from "zustand";
 
 import { getDeviceManager } from "../../devices";
+import { coalesce } from "../../lib/coalesce";
 import { withStallGuard, withTimeout } from "../../lib/withTimeout";
 import {
   FACE_TYPE,
@@ -63,7 +64,10 @@ const PREPARE_DEADLINE_MS = 3 * 60_000;
 /** Between progress reports. A whole transfer takes minutes, one chunk does not. */
 const TRANSFER_STALL_MS = 45_000;
 
-export async function refreshFaces(): Promise<void> {
+/** A face change was reported twice and read three times in the 2026-11-03 log. */
+export const refreshFaces = coalesce(readFaces);
+
+async function readFaces(): Promise<void> {
   useFaceStore.setState({ loading: true, loadFailed: false });
   try {
     const client = (await getDeviceManager()).watch;

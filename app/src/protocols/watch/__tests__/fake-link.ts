@@ -54,6 +54,7 @@ export interface WriteRecord {
 export class FakeLink implements GattLink {
   readonly deviceId = "AA:BB:CC:DD:EE:FF";
   state: LinkState = "disconnected";
+  dropReason: string | null | undefined = undefined;
   mtu = 23;
   negotiatedMtu = 247;
   characteristics = S7_GATT;

@@ -40,6 +40,11 @@ export class PhoneBridge {
   private callTimer: ReturnType<typeof setTimeout> | null = null;
   private releaseCallDelay: (() => void) | null = null;
   private rejectedOnWatch = false;
+  /** The watch was told of the ringing call, so it needs to hear that it ended. */
+  private callOnWatch = false;
+  private nowPlayingTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What this client last showed, so an unchanged state is not sent again. */
+  private lastNowPlaying: { client: WatchClient; key: string } | null = null;
 
   constructor(private readonly deps: PhoneBridgeDeps) {}
 
@@ -51,8 +56,8 @@ export class PhoneBridge {
     );
     addListener("smsReceived", (e) => this.onSms(e.contactName ?? e.number, e.body));
     addListener("callState", (e) => this.onCall(e));
-    addListener("mediaChanged", () => this.refreshNowPlaying());
-    addListener("volumeChanged", () => this.refreshNowPlaying());
+    addListener("mediaChanged", () => this.scheduleNowPlaying());
+    addListener("volumeChanged", () => this.scheduleNowPlaying());
     addListener("findPhoneStopped", () => useWatchStore.setState({ findPhoneRinging: false }));
   }
 
@@ -72,7 +77,8 @@ export class PhoneBridge {
     client.on("musicDeviceControl", ({ control }) => {
       this.onMusicControl(control).catch(this.report("music control"));
     });
-    client.on("musicAppStatus", () => this.refreshNowPlaying());
+    // The watch asks: it may have lost what it showed, so it gets the state even if unchanged.
+    client.on("musicAppStatus", () => this.refreshNowPlaying(true));
   }
 
   /** After the settings or the app list change. The filter runs natively, before JS is up. */
@@ -143,8 +149,10 @@ export class PhoneBridge {
     if (event.state === "ringing") {
       this.rejectedOnWatch = false;
       if (!s.callRemind) return;
-      const send = () =>
+      const send = () => {
+        this.callOnWatch = true;
         this.forward("call", (client) => client.notifyIncomingCall(display, event.number ?? ""));
+      };
       if (s.callDelayEnabled) {
         const delayMs = s.callDelaySeconds * 1000;
         // The timer is held back too if the CPU sleeps, and this alert is the one that can't wait.
@@ -158,32 +166,50 @@ export class PhoneBridge {
       }
       return;
     }
-    this.forward("call end", (client) => client.notifyHangup());
+    // Outgoing calls and calls answered before the delay ran out never reached the watch.
+    if (this.callOnWatch) this.forward("call end", (client) => client.notifyHangup());
+    this.callOnWatch = false;
     const missed = event.state === "idle" && event.wasRinging && !this.rejectedOnWatch;
     if (missed && s.callRemind) {
       this.forward("missed call", (client) => client.notifyMissedCall(display, event.number ?? ""));
     }
   }
 
-  private refreshNowPlaying(): void {
-    this.pushNowPlaying().catch(this.report("now playing"));
+  /** Players send a burst of changes for one track switch or volume press: they become one push. */
+  private scheduleNowPlaying(): void {
+    if (this.nowPlayingTimer) return;
+    this.nowPlayingTimer = setTimeout(() => {
+      this.nowPlayingTimer = null;
+      this.refreshNowPlaying();
+    }, NOW_PLAYING_COALESCE_MS);
   }
 
-  private async pushNowPlaying(): Promise<void> {
+  private refreshNowPlaying(force = false): void {
+    this.pushNowPlaying(force).catch(this.report("now playing"));
+  }
+
+  private async pushNowPlaying(force = false): Promise<void> {
     const client = this.deps.watch();
     if (!client) return;
     const { media } = this.deps.native;
     const session = media.getSession();
     const { volume, max } = media.getVolume();
-    await client
-      .setMusicPlayInfo({
-        singer: session?.artist ?? "",
-        song: session?.title ?? "",
-        playState: media.isPlaying() ? PLAY_STATE.playing : PLAY_STATE.pause,
-        maxVolume: max,
-        currentVolume: volume,
-      })
-      .catch(this.report("now playing"));
+    const info = {
+      singer: session?.artist ?? "",
+      song: session?.title ?? "",
+      playState: media.isPlaying() ? PLAY_STATE.playing : PLAY_STATE.pause,
+      maxVolume: max,
+      currentVolume: volume,
+    };
+    // Half the pushes in the 2026-11-03 log repeated the one before. A new client is a new session.
+    const key = JSON.stringify(info);
+    const last = this.lastNowPlaying;
+    if (!force && last?.client === client && last.key === key) return;
+    this.lastNowPlaying = { client, key };
+    await client.setMusicPlayInfo(info).catch((error: unknown) => {
+      this.lastNowPlaying = null;
+      this.report("now playing")(error);
+    });
   }
 
   private async onMusicControl(control: number): Promise<void> {
@@ -191,8 +217,14 @@ export class PhoneBridge {
     const { volume, max } = media.getVolume();
     const command = mediaCommandFor(control, media.isPlaying());
     if (command) await media.command(command);
+    // The volume byte the watch sends is the one it showed before the press, so it adds nothing.
     else if (control === MUSIC_CONTROL.volumeUp) await media.setVolume(Math.min(max, volume + 1));
     else if (control === MUSIC_CONTROL.volumeDown) await media.setVolume(Math.max(0, volume - 1));
+    else {
+      // 100 comes each time the music screen opens: no action, just the current state.
+      await this.pushNowPlaying(true);
+      return;
+    }
     await this.pushNowPlaying();
     // Players report their new state a moment after a command. Without this the watch can keep
     // the old icon until the next change.
@@ -209,6 +241,7 @@ export class PhoneBridge {
 }
 
 const MEDIA_SETTLE_MS = 600;
+const NOW_PLAYING_COALESCE_MS = 250;
 
 /**
  * Notifications may carry only a title or only text. A missing title becomes the app's name, or the

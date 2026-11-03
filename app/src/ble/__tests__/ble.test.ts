@@ -4,6 +4,7 @@ import { WIRE_LOG_SCHEMA, WireLogRepository } from "../../db/repositories/wireLo
 import { createRawDb } from "../../db/__tests__/bunDb";
 import { parseManufacturerData, splitManufacturerValue } from "../advertisement";
 import { base64ToBytes, bytesToBase64 } from "../base64";
+import { describeBleError } from "../describeError";
 import { PlxCentral, type PlxManager } from "../plxCentral";
 import { RingWireLog } from "../wireLog";
 
@@ -120,7 +121,7 @@ describe("RingWireLog", () => {
 function fakeManager() {
   const state = {
     connected: false,
-    dropped: null as null | (() => void),
+    dropped: null as null | ((error?: unknown) => void),
     monitor: null as null | ((error: Error | null, c: { value: string } | null) => void),
     cccdReads: 0,
     removed: 0,
@@ -136,7 +137,7 @@ function fakeManager() {
     cancelDeviceConnection: async () => {
       state.connected = false;
     },
-    onDeviceDisconnected: (_: string, listener: () => void) => {
+    onDeviceDisconnected: (_: string, listener: (error?: unknown) => void) => {
       state.dropped = listener;
       return { remove() {} };
     },
@@ -203,6 +204,39 @@ describe("PlxCentral", () => {
     await link.connect();
     state.dropped?.();
     expect(seen).toEqual(["connecting", "connected", "disconnected"]);
+  });
+
+  test("a drop carries its GATT status, read when listeners hear of it", async () => {
+    const { manager, state } = fakeManager();
+    const link = new PlxCentral(manager).link("AA");
+    const reasons: (string | null | undefined)[] = [];
+    link.onStateChange((s) => {
+      if (s === "disconnected") reasons.push(link.dropReason);
+    });
+    await link.connect();
+    const error = Object.assign(new Error("Device AA was disconnected"), {
+      name: "BleError",
+      errorCode: 201,
+      androidErrorCode: 8,
+    });
+    state.dropped?.(error);
+    await link.connect();
+    await link.disconnect();
+    expect(reasons).toEqual([
+      "BleError: Device AA was disconnected, code 201, gatt 8 supervision timeout, out of range or stopped answering",
+      "closed by the app",
+    ]);
+  });
+
+  test("a link that never came up has no drop reason", async () => {
+    const { manager } = fakeManager();
+    (manager as unknown as { connectToDevice: () => Promise<never> }).connectToDevice =
+      async () => {
+        throw new Error("timeout");
+      };
+    const link = new PlxCentral(manager).link("AA");
+    await expect(link.connect()).rejects.toThrow("timeout");
+    expect(link.dropReason).toBeNull();
   });
 
   test("a connect failure ends disconnected", async () => {
@@ -378,5 +412,28 @@ describe("PlxLink when the stack misbehaves", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 1));
     expect(errors).toEqual(["BluetoothPoweredOff"]);
+  });
+});
+
+describe("describeBleError", () => {
+  test("keeps every field ble-plx gives, and names the status", () => {
+    const error = Object.assign(new Error("Operation was cancelled"), {
+      name: "BleError",
+      errorCode: 2,
+      androidErrorCode: 133,
+      attErrorCode: null,
+      reason: "GATT_ERROR",
+    });
+    expect(describeBleError(error)).toBe(
+      "BleError: Operation was cancelled, code 2, gatt 133 GATT error, the stack's catch-all, reason GATT_ERROR",
+    );
+  });
+
+  test("plain errors and other values stay readable", () => {
+    expect(describeBleError(new Error("x"))).toBe("Error: x");
+    expect(describeBleError("y")).toBe("y");
+    expect(describeBleError(Object.assign(new Error("z"), { androidErrorCode: 300 }))).toBe(
+      "Error: z, gatt 300 unnamed",
+    );
   });
 });

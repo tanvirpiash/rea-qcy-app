@@ -20,6 +20,9 @@ const PERMISSIONS = [
   "android.permission.SEND_SMS",
   "android.permission.VIBRATE",
   "android.permission.USE_FULL_SCREEN_INTENT",
+  // Granted at install, unlike SCHEDULE_EXACT_ALARM. The periodic wake needs exact timing: Doze
+  // held the inexact one back for up to 80 min (2026-11-03 log).
+  "android.permission.USE_EXACT_ALARM",
 ];
 
 const SCAN_PERMISSION = "android.permission.BLUETOOTH_SCAN";

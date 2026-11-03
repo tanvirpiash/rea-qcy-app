@@ -618,6 +618,8 @@ export class BudsClient {
 
   private onLinkState(state: LinkState): void {
     if (state !== "disconnected" || this.state.phase === "idle") return;
+    const reason = this.link.dropReason;
+    if (reason !== null) this.note(`link down: ${reason ?? "reason unknown"}`);
     if (this.state.phase === "disconnected") return;
     this.teardown(new BudsDisconnectedError());
     this.setPhase("disconnected");

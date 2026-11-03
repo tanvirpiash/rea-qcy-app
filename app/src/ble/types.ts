@@ -35,6 +35,12 @@ export interface GattLink {
   readonly deviceId: string;
   readonly state: LinkState;
   readonly mtu: number;
+  /**
+   * Why the link last went down: the stack's error with its GATT status, or the app asking. Read
+   * when the state turns disconnected. Null when it never came up, as the failed connect's own
+   * error says why. Optional so test fakes need not carry it.
+   */
+  readonly dropReason?: string | null;
   connect(options?: { timeoutMs?: number }): Promise<void>;
   disconnect(): Promise<void>;
   requestMtu(mtu: number): Promise<number>;

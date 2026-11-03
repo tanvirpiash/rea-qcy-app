@@ -66,10 +66,11 @@ export interface WatchSession {
   writeBulk(packet: Uint8Array): Promise<void>;
   expectMessage(expect: Expect, what: string, timeoutMs: number): PendingResponse;
   /** Sees every completed inbound message while subscribed. */
-  subscribe(listener: (message: InboundMessage) => void): Unsubscribe;
+  /** `answered` is true when the message settled a command waiting for it. */
+  subscribe(listener: (message: InboundMessage, answered: boolean) => void): Unsubscribe;
 }
 
-const hexPrefix = (bytes: Uint8Array): string => hex(bytes.subarray(0, 4), "");
+export const hexPrefix = (bytes: Uint8Array): string => hex(bytes.subarray(0, 4), "");
 
 export class WatchTransport implements WatchSession {
   readonly timing: WatchTiming;
@@ -83,7 +84,7 @@ export class WatchTransport implements WatchSession {
   private unsubscribers: Unsubscribe[] = [];
   private readonly reassembler = new Reassembler();
   private readonly waiters: Waiter[] = [];
-  private readonly listeners = new Set<(message: InboundMessage) => void>();
+  private readonly listeners = new Set<(message: InboundMessage, answered: boolean) => void>();
   private gate: Gate | null = null;
   private lastPacketHex: string | null = null;
   private lastPacketAt = 0;
@@ -106,7 +107,7 @@ export class WatchTransport implements WatchSession {
   }
 
   /** Sees every completed message, including ones that also satisfy a request. */
-  subscribe(listener: (message: InboundMessage) => void): Unsubscribe {
+  subscribe(listener: (message: InboundMessage, answered: boolean) => void): Unsubscribe {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -184,7 +185,7 @@ export class WatchTransport implements WatchSession {
         waiter.resolve(message);
       }
     }
-    for (const listener of Array.from(this.listeners)) listener(message);
+    for (const listener of Array.from(this.listeners)) listener(message, index >= 0);
   }
 
   private touch(waiter: Waiter): void {

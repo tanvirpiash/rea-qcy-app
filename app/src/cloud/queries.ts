@@ -354,8 +354,24 @@ export async function fetchControlPanel(firmwareVersion: string): Promise<PanelM
   return parsePanel(raw);
 }
 
-export const fetchWeather = (latitude: number, longitude: number, force: boolean) =>
-  queryClient.fetchQuery({
-    ...weatherQuery(latitude, longitude, 2),
-    staleTime: force ? 0 : 30 * MINUTE,
-  });
+/**
+ * Today's entry is the forecast's first day, so a saved one is only good for a few hours. Within
+ * that it beats no weather: the watch shows when it was observed.
+ */
+const WEATHER_FALLBACK_MS = 3 * HOUR;
+
+/** Falls back to a recent saved forecast when the server can't be reached. */
+export async function fetchWeather(
+  latitude: number,
+  longitude: number,
+  force: boolean,
+): Promise<WeatherBean | null> {
+  const query = weatherQuery(latitude, longitude, 2);
+  try {
+    return await queryClient.fetchQuery({ ...query, staleTime: force ? 0 : 30 * MINUTE });
+  } catch (error) {
+    const saved = queryClient.getQueryState(query.queryKey);
+    if (saved?.data && Date.now() - saved.dataUpdatedAt < WEATHER_FALLBACK_MS) return saved.data;
+    throw error;
+  }
+}

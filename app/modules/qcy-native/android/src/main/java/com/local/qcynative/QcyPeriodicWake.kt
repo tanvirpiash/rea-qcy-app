@@ -8,9 +8,11 @@ import android.content.Intent
 import android.os.SystemClock
 
 /**
- * Slow wake-up for work JS timers cannot do: they stop while the CPU sleeps. Inexact and allowed in
- * Doze, which needs no exact-alarm permission and lets Android batch it. One alarm at a time, the
- * next is armed when this one fires, and only while the service runs.
+ * Slow wake-up for work JS timers cannot do: they stop while the CPU sleeps. Exact and allowed in
+ * Doze: an inexact alarm was held back to Doze maintenance windows, up to 80 min apart in the
+ * 2026-11-03 log against a 20 min interval. Doze still spaces these at least 9 min apart, which is
+ * under every interval JS asks for. One alarm at a time, the next is armed when this one fires, and
+ * only while the service runs.
  */
 class QcyPeriodicWake : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -41,11 +43,14 @@ class QcyPeriodicWake : BroadcastReceiver() {
       )
 
     private fun arm(context: Context, delayMs: Long) {
-      context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
-        AlarmManager.ELAPSED_REALTIME_WAKEUP,
-        SystemClock.elapsedRealtime() + delayMs,
-        pendingIntent(context)
-      )
+      val alarms = context.getSystemService(AlarmManager::class.java)
+      val at = SystemClock.elapsedRealtime() + delayMs
+      // USE_EXACT_ALARM is granted at install, but a ROM may still say no: late beats never.
+      if (alarms.canScheduleExactAlarms()) {
+        alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pendingIntent(context))
+      } else {
+        alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pendingIntent(context))
+      }
     }
 
     fun start(context: Context, interval: Long) {

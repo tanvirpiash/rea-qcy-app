@@ -169,7 +169,11 @@ export interface WatchEventMap {
   /** See FITNESS_UPDATE. */
   fitnessDataUpdate: { updateType: number };
   otaConfirmDownload: { networkConfirm: boolean };
-  deviceEventReport: { eventType: number; eventInfo: number };
+  /**
+   * `raw` is the whole packet: the S7 sent `01 D1 AC 01 04`, a layout the spec does not have
+   * (2026-11-03 log), so the bytes are kept for the wire log until its meaning is known.
+   */
+  deviceEventReport: { eventType: number; eventInfo: number; raw: Uint8Array };
   findMyPhone: { ring: boolean };
   atmosPressureRequired: Record<string, never>;
   weatherDataRequired: Record<string, never>;
@@ -311,6 +315,7 @@ const DECODERS = new Map<number, Decoder>([
       return event("deviceEventReport", {
         eventType: n === 1 || n === 2 ? byte5(m) : 0,
         eventInfo: n === 2 ? (m.packet[6] ?? 0) : 0,
+        raw: m.packet,
       });
     },
   ],

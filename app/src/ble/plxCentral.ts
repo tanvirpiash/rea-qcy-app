@@ -16,6 +16,7 @@ import type {
 import { DeadlineError, withDeadline } from "../lib/deadline";
 import { parseManufacturerData, splitManufacturerValue } from "./advertisement";
 import { base64ToBytes, bytesToBase64 } from "./base64";
+import { describeBleError } from "./describeError";
 import type {
   BleCentral,
   GattCharacteristic,
@@ -107,6 +108,7 @@ function toGatt(c: Characteristic): GattCharacteristic {
 class PlxLink implements GattLink {
   private stateValue: LinkState = "disconnected";
   private mtuValue = DEFAULT_MTU;
+  private dropReasonValue: string | null = null;
   private readonly listeners = new Set<(state: LinkState) => void>();
   private disconnectWatch: Subscription | null = null;
   private readonly monitors = new Set<Subscription>();
@@ -127,6 +129,10 @@ class PlxLink implements GattLink {
     return this.mtuValue;
   }
 
+  get dropReason(): string | null {
+    return this.dropReasonValue;
+  }
+
   private setState(state: LinkState): void {
     if (state === this.stateValue) return;
     this.stateValue = state;
@@ -138,14 +144,20 @@ class PlxLink implements GattLink {
     this.monitors.clear();
   }
 
-  private onDropped = (): void => {
+  private onDropped = (error?: BleError | null): void => {
+    this.drop(error ? describeBleError(error) : "no error from the stack");
+  };
+
+  /** The reason is set first: listeners read it when they hear "disconnected". */
+  private drop(reason: string): void {
+    this.dropReasonValue = reason;
     this.disconnectWatch?.remove();
     this.disconnectWatch = null;
     // The native side already tore these down. Removing them only cancels dead transactions.
     this.clearMonitors();
     this.mtuValue = DEFAULT_MTU;
     this.setState("disconnected");
-  };
+  }
 
   async connect(options?: { timeoutMs?: number }): Promise<void> {
     if (this.stateValue === "connected") return;
@@ -153,6 +165,7 @@ class PlxLink implements GattLink {
     const { operationMs, connectGraceMs } = this.timing;
     const timeout = options?.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
     this.setState("connecting");
+    this.dropReasonValue = null;
     try {
       const already = await withDeadline(
         this.manager.isDeviceConnected(this.deviceId),
@@ -195,7 +208,7 @@ class PlxLink implements GattLink {
     } catch {
       // Not connected any more, which is the wanted end state.
     }
-    if (run === this.epoch) this.onDropped();
+    if (run === this.epoch) this.drop("closed by the app");
   }
 
   async requestMtu(mtu: number): Promise<number> {

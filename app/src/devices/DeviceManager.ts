@@ -16,6 +16,7 @@ import type {
   DeviceStatus,
   NotificationAction,
 } from "../../modules/qcy-native/types";
+import { describeBleError } from "../ble/describeError";
 import type { BleCentral, GattLink, ScanResult, WireLog } from "../ble/types";
 import type { WatchWeather } from "../cloud/weather";
 import type { BoundDevice, DeviceKind, Repositories } from "../db/repositories";
@@ -31,6 +32,7 @@ import {
 import type { PanelModel } from "../protocols/buds/panel";
 import {
   type BatteryInfo,
+  type LiveMinute,
   parseWatchAdvert,
   WATCH_MODEL_ID,
   WatchClient,
@@ -54,6 +56,8 @@ import {
 import type { NativeBridge } from "./nativeBridge";
 import { PhoneBridge } from "./phoneBridge";
 import { ATTEMPT_DEADLINE_MS, ConnectDeadlineError, ConnectionSupervisor } from "./supervisor";
+import { describeWatchEvent } from "./eventContext";
+import { LiveSteps } from "./liveSteps";
 import { syncWatchHistory } from "./sync";
 import { WakeLocks } from "./wakeLocks";
 import {
@@ -66,6 +70,11 @@ import {
 } from "./watchConfig";
 
 const SYNC_DEBOUNCE_MS = 30_000;
+/**
+ * Switching apps during a bind synced nine times in ten minutes (2026-11-03 log). Pull to refresh
+ * still syncs at once.
+ */
+const FOREGROUND_SYNC_GAP_MS = 2 * 60_000;
 const ADAPTER_SETTLE_MS = 1_500;
 const SYNC_WAKE_LOCK_MS = 3 * 60_000;
 /** Often enough that Today is never far behind, rare enough to leave the radio and CPU alone. */
@@ -80,9 +89,21 @@ export const RECONNECT_WAKE_MS: Record<DeviceKind, number> = {
   watch: 10 * 60_000,
   buds: 30 * 60_000,
 };
+/**
+ * Buds in the case are out of reach for hours, and the wire log of 2026-11-03 shows 76 blind
+ * attempts in a row failing while every reconnect came from an advert, classic audio, a link or the
+ * app opening. So after a drop only a short burst covers a role switch or a step out of range, and
+ * then they wait for those signals or the alarm. The watch is worn, and keeps retrying.
+ */
+export const TIMER_RETRIES: Record<DeviceKind, number | undefined> = {
+  watch: undefined,
+  buds: 3,
+};
 /** Alarms are inexact. Anything this close to its interval counts as due. */
 const ALARM_SLACK_MS = 60_000;
 const WEATHER_MIN_INTERVAL_MS = 5 * 60_000;
+/** The watch asks again within seconds (two requests 3 s apart in the 2026-11-03 log). */
+const WEATHER_REQUEST_GAP_MS = 60_000;
 /** One change can send both time broadcasts, and setting the clock by hand sends several. */
 const TIME_CHANGE_DEBOUNCE_MS = 2_000;
 const STALE_SCAN_MS = 15_000;
@@ -173,6 +194,13 @@ export class DeviceManager {
   private storedSteps: { day: string; steps: number } | null = null;
   private storedHeartRate: HeartRateSample | null = null;
   private lastWeatherPush = Number.NEGATIVE_INFINITY;
+  private weatherPushing: Promise<void> | null = null;
+  private readonly liveSteps = new LiveSteps();
+  /** For the context logged with a watch event: see `describeWatchEvent`. */
+  private lastMovementAt: number | null = null;
+  private lastForegroundAt: number | null = null;
+  /** The last push failed, so the network coming back or the next alarm tries again. */
+  private weatherFailed = false;
   private timeChangeTimer: ReturnType<typeof setTimeout> | null = null;
   /** Held from bind until the session is up, so the row exists before anything reads it. */
   private pendingBind: BoundDevice | null = null;
@@ -215,7 +243,7 @@ export class DeviceManager {
         return state.bluetooth === "on" && state[kind].bound !== null;
       },
       onFailure: (error) => {
-        this.note(kind, `connect failed: ${String(error)}`);
+        this.note(kind, `connect failed: ${describeBleError(error)}`);
         if (error instanceof ConnectDeadlineError) this.resetSession(kind);
         else patchSlot(kind, { phase: "disconnected" });
       },
@@ -224,12 +252,17 @@ export class DeviceManager {
         if (!this.supervisors[kind].seeking) this.releaseRetryLock(kind);
         this.updateWakeAlarm();
       },
-      onAttempt: (active) => {
-        if (active) this.holdForRetry(kind);
-        else this.releaseRetryLock(kind);
+      onAttempt: (active, reason) => {
+        if (active) {
+          this.note(kind, `connect attempt: ${reason ?? "unknown"}`);
+          this.holdForRetry(kind);
+        } else {
+          this.releaseRetryLock(kind);
+        }
       },
       now: this.now,
       delays: this.deps.backoffDelays,
+      timerRetries: TIMER_RETRIES[kind],
     });
   }
 
@@ -257,11 +290,13 @@ export class DeviceManager {
     });
     return this.booted.then(() => {
       this.refreshAdapterState();
-      this.nudgeAll();
+      this.nudgeAll("app start");
     });
   }
 
   private async boot(): Promise<void> {
+    // Once per process: a new one after a crash or the system killing the app shows up here.
+    this.note("watch", "process start");
     const devices = await this.deps.repos.devices.list();
     // Stores are filled before `loaded`: updateService treats a loaded empty slot as "unbound".
     for (const device of devices) {
@@ -293,22 +328,29 @@ export class DeviceManager {
   /** Call when the app returns to the foreground. */
   onForeground(): void {
     void this.updateService();
+    this.note("watch", "app foreground");
+    this.lastForegroundAt = this.now();
     this.refreshAdapterState();
-    this.nudgeAll();
-    this.requestSync();
+    this.nudgeAll("app foreground");
+    this.requestSync(FOREGROUND_SYNC_GAP_MS);
   }
 
-  private nudgeAll(): void {
-    this.supervisors.watch.nudge();
-    this.supervisors.buds.nudge();
+  private nudgeAll(reason: string): void {
+    this.supervisors.watch.nudge(reason);
+    this.supervisors.buds.nudge(reason);
     this.updateWakeAlarm();
   }
 
   private onAdapterState(state: AdapterState): void {
+    // Both links dropping at once with no reconnect after reads as this in a wire log.
+    for (const kind of DEVICE_KINDS) this.note(kind, `bluetooth ${state}`);
     useDeviceStore.setState({ bluetooth: state });
     if (state === "on") {
       // Android reports on slightly before GATT is ready, and an attempt that early just fails.
-      setTimeout(() => this.nudgeAll(), this.deps.adapterSettleMs ?? ADAPTER_SETTLE_MS);
+      setTimeout(
+        () => this.nudgeAll("bluetooth on"),
+        this.deps.adapterSettleMs ?? ADAPTER_SETTLE_MS,
+      );
     } else {
       this.stopScan();
       this.supervisors.watch.abort();
@@ -345,9 +387,9 @@ export class DeviceManager {
       // Classic audio came up, so the earbuds are out of the case and BLE will answer.
       const buds = useDeviceStore.getState().buds.bound;
       if (event.state === "connected" && event.address === buds?.classicMac)
-        this.supervisors.buds.nudge();
+        this.supervisors.buds.nudge("audio link up");
     });
-    addListener("budsNearby", () => this.supervisors.buds.nudge());
+    addListener("budsNearby", () => this.supervisors.buds.nudge("advert"));
     addListener("bluetoothLinkUp", ({ address }) => this.onLinkUp(address));
     addListener("bondStateChanged", (event) => {
       const buds = useDeviceStore.getState().buds.bound;
@@ -360,9 +402,9 @@ export class DeviceManager {
   private onLinkUp(address: string): void {
     const { watch, buds } = useDeviceStore.getState();
     const watchAddresses = [watch.bound?.deviceId, this.deps.settings().watchClassicMac];
-    if (watchAddresses.includes(address)) this.supervisors.watch.nudge();
+    if (watchAddresses.includes(address)) this.supervisors.watch.nudge("link up");
     if ([buds.bound?.deviceId, buds.bound?.classicMac].includes(address)) {
-      this.supervisors.buds.nudge();
+      this.supervisors.buds.nudge("link up");
     }
   }
 
@@ -568,6 +610,7 @@ export class DeviceManager {
         UNBIND_DRAIN_MS,
         "unbind drain",
       ).catch(() => {});
+      this.liveSteps.clear();
       useWatchStore.setState({
         batteryInfo: null,
         deviceInfo: null,
@@ -622,15 +665,22 @@ export class DeviceManager {
       this.refreshStatus();
     });
     client.on("fitnessDataUpdate", () => this.requestSync());
+    client.on("motionCurrentMinute", (minute) => this.onLiveMinute(minute));
+    client.on("deviceEventReport", (event) => this.onWatchEventReport(event));
     client.on("cameraControl", ({ instruction }) => {
       const seq = (useWatchStore.getState().camera?.seq ?? 0) + 1;
       useWatchStore.setState({ camera: { instruction, seq } });
     });
-    client.on("weatherDataRequired", () => void this.pushWeather(true));
+    client.on("weatherDataRequired", () => {
+      if (this.now() - this.lastWeatherPush >= WEATHER_REQUEST_GAP_MS) void this.pushWeather(true);
+    });
     client.on("atmosPressureRequired", () => void this.pushPressure());
-    client.on("deviceReset", () =>
-      this.quietly(this.deps.repos.settings.remove(APPLIED_CONFIG_KEY), "watch", "config reset"),
-    );
+    // A refused reset changed nothing: another app's bind attempt answered this way in the
+    // 2026-11-03 log, and clearing here re-sent every setting.
+    client.on("deviceReset", ({ success }) => {
+      if (!success) return;
+      this.quietly(this.deps.repos.settings.remove(APPLIED_CONFIG_KEY), "watch", "config reset");
+    });
     client.on("findWearState", ({ state }) => useWatchStore.setState({ findWatch: state }));
     client.on("watchFaceReport", () =>
       useWatchStore.setState((s) => ({ faceReportSeq: s.faceReportSeq + 1 })),
@@ -832,8 +882,45 @@ export class DeviceManager {
 
   // ---- Sync ----
 
-  private requestSync(): void {
-    if (this.now() - this.lastSync >= SYNC_DEBOUNCE_MS) void this.syncNow();
+  private onWatchEventReport(event: { eventType: number; eventInfo: number; raw: Uint8Array }) {
+    const { batteryInfo, liveHeartRate, findWatch } = useWatchStore.getState();
+    let musicPlaying = false;
+    try {
+      musicPlaying = this.deps.native.media.isPlaying();
+    } catch {
+      // Context only: a failed read must not cost the event its log line.
+    }
+    this.note(
+      "watch",
+      describeWatchEvent(event, {
+        now: this.now(),
+        battery: batteryInfo && {
+          percent: batteryInfo.percents,
+          charging: batteryInfo.status === 1,
+        },
+        lastMovementAt: this.lastMovementAt,
+        heartRate: liveHeartRate,
+        musicPlaying,
+        findWatch,
+        lastForegroundAt: this.lastForegroundAt,
+      }),
+    );
+  }
+
+  /**
+   * Steps climb as you walk, on screen and in the ongoing notification, also in the background:
+   * the watch sends these anyway, and the notification's own throttle caps the updates.
+   */
+  private onLiveMinute(minute: LiveMinute): void {
+    this.lastMovementAt = this.now();
+    const summary = this.liveSteps.add(minute, this.deps.calendarOf);
+    if (!summary) return;
+    useWatchStore.setState({ summary });
+    this.refreshStatus();
+  }
+
+  private requestSync(gapMs = SYNC_DEBOUNCE_MS): void {
+    if (this.now() - this.lastSync >= gapMs) void this.syncNow();
   }
 
   /** The phone's clock or zone moved. Screens recheck their day now, the devices once it settles. */
@@ -907,11 +994,14 @@ export class DeviceManager {
    * straight back.
    */
   private onPeriodicTick(): void {
+    // Rare, and the only proof in a wire log that the alarm fires at all.
+    this.note("watch", "periodic tick");
     for (const kind of DEVICE_KINDS) {
       this.supervisors[kind].retryIfDue(RECONNECT_WAKE_MS[kind] - ALARM_SLACK_MS);
     }
     const due = this.now() - this.lastSync >= PERIODIC_SYNC_MS - ALARM_SLACK_MS;
     if (due && this.watch) void this.syncNow();
+    this.retryWeather();
     this.wake.settle();
   }
 
@@ -936,7 +1026,10 @@ export class DeviceManager {
         calendarOf,
         now: () => Math.floor(this.now() / 1000),
       });
-      useWatchStore.setState({ summary, summaryDay: calendarOf(this.now() / 1000) });
+      const readAt = Math.floor(this.now() / 1000);
+      const summaryDay = calendarOf(readAt);
+      this.liveSteps.reset(summary, readAt, summaryDay);
+      useWatchStore.setState({ summary, summaryDay });
       useDeviceStore.setState({ lastSyncAt: this.now() });
       await this.refreshStoredStatus();
       this.refreshStatus();
@@ -952,18 +1045,41 @@ export class DeviceManager {
   // ---- Weather ----
 
   /** Silent on failure, BLE is unaffected. `force` is the watch asking for fresh data. */
-  async pushWeather(force: boolean): Promise<void> {
+  /**
+   * One push at a time. A routine one joins the push in flight. A forced one, for a new place or
+   * unit, waits for it and then runs, since the push in flight may carry the old ones.
+   */
+  pushWeather(force: boolean): Promise<void> {
+    const running = this.weatherPushing;
+    if (running && !force) return running;
+    const next = (running ?? Promise.resolve()).then(() => this.sendWeather(force));
+    const settled = next.finally(() => {
+      if (this.weatherPushing === settled) this.weatherPushing = null;
+    });
+    this.weatherPushing = settled;
+    return settled;
+  }
+
+  /** The network is back. Only a push that failed is worth the radio time. */
+  retryWeather(): void {
+    if (this.weatherFailed) void this.pushWeather(false);
+  }
+
+  private async sendWeather(force: boolean): Promise<void> {
     const client = this.watch;
     if (!client) return;
     const at = this.now();
-    if (!force && at - this.lastWeatherPush < WEATHER_MIN_INTERVAL_MS) return;
+    if (!force && !this.weatherFailed && at - this.lastWeatherPush < WEATHER_MIN_INTERVAL_MS)
+      return;
     try {
       const weather = await this.deps.weather(this.deps.settings().fahrenheit, force);
+      this.weatherFailed = false;
       if (!weather) return;
       if (weather.future) await client.pushWeather(weather.today, weather.future);
       else await client.setTodayWeather(weather.today);
       this.lastWeatherPush = at;
     } catch (error) {
+      this.weatherFailed = true;
       this.note("watch", `weather push failed: ${String(error)}`);
     }
   }

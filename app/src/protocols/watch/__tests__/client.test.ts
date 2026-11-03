@@ -320,26 +320,49 @@ describe("cancelling", () => {
   });
 });
 
-describe("runtime unknowns, spec 9.1", () => {
-  test("logged once via WireLog", async () => {
+test("a message nothing asked for and nothing reads is logged as unhandled", async () => {
+  const { link, client, log } = setup();
+  await client.connect();
+  // Another app's account reply, as at 15:15 in the 2026-11-03 log.
+  link.notify("01 E7 AB 01 01 01");
+  // A device event has a decoder, so it is not unhandled.
+  link.notify("01 D1 AC 01 04");
+  await sleep(1);
+  expect(log.notes.filter((n) => n.startsWith("unhandled message"))).toEqual([
+    "unhandled message 01E7AB01",
+  ]);
+});
+
+test("a reply to our own command is not unhandled", async () => {
+  const { client, log } = setup();
+  await client.connect();
+  expect(log.notes.some((n) => n.startsWith("unhandled message"))).toBe(false);
+});
+
+test("a drop is logged with the link's reason", async () => {
+  const { link, client, log } = setup();
+  await client.connect();
+  link.dropReason = "BleError: gone, gatt 8 supervision timeout";
+  link.drop();
+  expect(log.notes).toContain("link down: BleError: gone, gatt 8 supervision timeout");
+});
+
+describe("capabilities", () => {
+  test("logged once per client, in a few lines", async () => {
     const { link, client, log } = setup();
     link.reads[GATT.capabilityChar] = fromHex("40 00 000006 000005 000004 000003 020000 800003");
     await client.connect();
-    const unknowns = log.notes.filter((n) => n.startsWith("unknown:"));
-    expect(unknowns).toContain("unknown: GATT table has 4 characteristics");
-    expect(
-      unknowns.some((n) => n.includes("34F1 write type withResponse=true withoutResponse=false")),
-    ).toBe(true);
-    expect(unknowns.some((n) => n.startsWith("unknown: gatt") && n.includes("[notify]"))).toBe(
-      true,
-    );
-    expect(unknowns).toContain("unknown: function list 2 = 0x020000");
-    expect(unknowns).toContain("unknown: IS_SUPPORT_HEALTH_DATA_EXPANSION = true");
-    expect(unknowns).toContain("unknown: IS_PLATFORM_JLAC701 = true");
-    expect(unknowns).toContain("unknown: motion index flag AA04");
-    expect(unknowns).toContain("unknown: watch face record size 18");
+    const caps = log.notes.filter((n) => n.startsWith("caps:"));
+    expect(caps).toHaveLength(4);
+    expect(caps[0]).toContain("writes with response");
+    expect(caps[0]).toContain("motion AA04");
+    expect(caps[0]).toContain("face record 18");
+    expect(caps[1]).toContain("2=020000");
+    expect(caps[2]).toContain("IS_SUPPORT_HEALTH_DATA_EXPANSION");
+    expect(caps[2]).toContain("IS_PLATFORM_JLAC701");
+    expect(log.notes.some((n) => n.startsWith("unknown:"))).toBe(false);
     await client.reconnect();
-    expect(log.notes.filter((n) => n.startsWith("unknown:")).length).toBe(unknowns.length);
+    expect(log.notes.filter((n) => n.startsWith("caps:"))).toHaveLength(4);
   });
 
   test("all traffic goes through the log", async () => {
@@ -469,6 +492,23 @@ describe("commands through the fake link", () => {
       "01 E0 AB AB 00",
       "01 E0 AB AB FD",
     ]);
+    link.writes = [];
+    await client.pushWeather(
+      {
+        unit: 0,
+        aqi: 1,
+        city: "X",
+        current: 1,
+        highest: 1,
+        lowest: 1,
+        code: 1,
+        pm25: 1,
+        publishTime: 1,
+        humidity: 1,
+      },
+      { updateTime: 1, hours: [], days: [] },
+    );
+    expect(link.writtenHex.some((w) => w.startsWith("01 E0 AB 02"))).toBe(false);
   });
 
   test("stress switch order, spec 5d.7", async () => {

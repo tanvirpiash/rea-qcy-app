@@ -285,8 +285,22 @@ describe("device events, spec 7", () => {
     ["fitnessDataUpdate", ["01 C5 AC AC 01 08"], { updateType: 8 }],
     ["otaConfirmDownload", ["01 C8 AC 01 01 01"], { networkConfirm: true }],
     ["jlOtaSecondMode", ["01 C8 AC 02 01 01"], { success: true }],
-    ["deviceEventReport", ["01 D1 AC 01 02 03 04"], { eventType: 3, eventInfo: 4 }],
-    ["deviceEventReport", ["01 D1 AC 01 01 03"], { eventType: 3, eventInfo: 0 }],
+    [
+      "deviceEventReport",
+      ["01 D1 AC 01 02 03 04"],
+      { eventType: 3, eventInfo: 4, raw: fromHex("01 D1 AC 01 02 03 04") },
+    ],
+    [
+      "deviceEventReport",
+      ["01 D1 AC 01 01 03"],
+      { eventType: 3, eventInfo: 0, raw: fromHex("01 D1 AC 01 01 03") },
+    ],
+    // The S7's own layout (2026-11-03 log): not in the spec, kept raw.
+    [
+      "deviceEventReport",
+      ["01 D1 AC 01 04"],
+      { eventType: 0, eventInfo: 0, raw: fromHex("01 D1 AC 01 04") },
+    ],
     ["atmosPressureRequired", ["01 E0 AC 01"], {}],
     ["weatherDataRequired", ["01 E0 AC 02"], {}],
     [

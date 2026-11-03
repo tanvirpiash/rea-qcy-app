@@ -168,14 +168,14 @@ export class Reassembler {
       offset += chunk.length;
     }
     const received = packet[4 + rule.index];
-    return {
-      head,
-      flag,
-      packet,
-      payload,
-      fragmented: true,
-      xorOk: received === undefined || received === (stream?.xor ?? 0),
-    };
+    // With no data, most replies end on XOR 0 (01 E1 AA 02 FD 00), but an empty alarm list comes
+    // as a bare header, dropped for lacking an index, then an end packet whose XOR covers its own
+    // header (01 C7 AA AA, then 01 C7 AA AA FD 3B in the 2026-11-03 log).
+    const xorOk =
+      received === undefined ||
+      received === (stream?.xor ?? 0) ||
+      (!stream && received === xorOf(packet.subarray(0, 4 + rule.index)));
+    return { head, flag, packet, payload, fragmented: true, xorOk };
   }
 }
 

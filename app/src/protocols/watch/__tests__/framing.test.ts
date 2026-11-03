@@ -144,6 +144,14 @@ describe("reassembly", () => {
     expect(m.xorOk).toBe(true);
   });
 
+  test("an empty list may end on the XOR of its own header", () => {
+    const r = new Reassembler();
+    expect(r.feed(fromHex("01 C7 AA AA"))).toBeNull();
+    const m = r.feed(fromHex("01 C7 AA AA FD 3B"))!;
+    expect(m.payload.length).toBe(0);
+    expect(m.xorOk).toBe(true);
+  });
+
   test("unlisted flags are single packets", () => {
     const r = new Reassembler();
     const m = r.feed(fromHex("01 A5 AA 09 01 05"))!;
