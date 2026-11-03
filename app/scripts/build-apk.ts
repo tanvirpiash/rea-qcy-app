@@ -1,6 +1,7 @@
 /**
- * The only way to build. Bumps the patch version and versionCode in app.json, runs a clean prebuild
- * and Gradle, then copies the APK to ../dist/qcy-app-v<version>.apk.
+ * The only way to build. Bumps the patch version and versionCode in app.json, sets package.json to
+ * the same version, runs a clean prebuild and Gradle, then copies the APK to
+ * ../dist/qcy-app-v<version>.apk.
  *
  *   bun run build:apk   release
  *   bun run build:dev   development build, ../dist/qcy-app-v<version>-dev.apk
@@ -14,6 +15,7 @@ import { join } from "node:path";
 
 const APP = join(import.meta.dir, "..");
 const CONFIG = join(APP, "app.json");
+const PACKAGE = join(APP, "package.json");
 const JDK = "/home/linuxbrew/.linuxbrew/opt/openjdk@17";
 const SDK = join(homedir(), "Android/Sdk");
 const SIGNING = join(homedir(), ".config/qcy-app/signing.properties");
@@ -71,6 +73,10 @@ if (import.meta.main) {
   config.expo.version = version;
   config.expo.android.versionCode = (config.expo.android.versionCode ?? 1) + 1;
   writeFileSync(CONFIG, `${JSON.stringify(config, null, 2)}\n`);
+  // The owner wants both files on one version, always.
+  const pkg = JSON.parse(readFileSync(PACKAGE, "utf8"));
+  pkg.version = version;
+  writeFileSync(PACKAGE, `${JSON.stringify(pkg, null, 2)}\n`);
   console.log(`Building v${version} (${config.expo.android.versionCode})`);
 
   run(["bunx", "expo", "prebuild", "--platform", "android", "--clean", "--no-install"], APP);
