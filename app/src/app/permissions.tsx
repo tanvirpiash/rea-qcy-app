@@ -60,6 +60,9 @@ export default function Permissions() {
   const { health, failed, refresh } = usePermissionHealth();
   const bluetooth = useDeviceStore((s) => s.bluetooth);
   const [skipped, setSkipped] = useState<string[]>([]);
+  // Still off after Android's request means the phone showed its own page: offer the list next.
+  const [batteryTried, setBatteryTried] = useState(false);
+  const [noBatteryList, setNoBatteryList] = useState(false);
 
   if (failed) {
     return (
@@ -82,15 +85,18 @@ export default function Permissions() {
     );
   }
 
-  const items = permissionItems(health);
+  const batteryStage = noBatteryList ? "noList" : batteryTried ? "list" : "request";
+  const items = permissionItems(health, batteryStage);
   const missing = items.filter((item) => !item.granted);
   const essential = missingEssential(items);
   const next = nextMissing(items, skipped);
 
   const act = async (item: PermissionItem) => {
     haptic.select();
+    if (item.action === "battery") setBatteryTried(true);
     try {
-      await runPermissionAction(item.action);
+      const opened = await runPermissionAction(item.action);
+      if (item.action === "batteryList") setNoBatteryList(!opened);
     } catch {
       toast("Could not open that setting");
     }
@@ -133,7 +139,7 @@ export default function Permissions() {
           </Text>
           <Text variant="heading">{next.title}</Text>
           <Text tone="muted">{next.steps ?? next.why}</Text>
-          <Button label="Allow" onPress={() => void act(next)} />
+          <Button label={next.actionLabel ?? "Allow"} onPress={() => void act(next)} />
           <Button
             label="Skip for now"
             variant="secondary"

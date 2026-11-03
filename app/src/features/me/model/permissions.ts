@@ -2,7 +2,20 @@
 
 import type { PermissionHealth } from "@/permissions";
 
-export type PermissionAction = "core" | "notificationAccess" | "battery" | "calls" | "sms";
+export type PermissionAction =
+  | "core"
+  | "notificationAccess"
+  | "battery"
+  | "batteryList"
+  | "calls"
+  | "sms";
+
+/**
+ * How far the battery exemption got. Android's request grants it on most phones. Some (vivo's
+ * Funtouch) answer it with their own battery page, whose switch never sets it: then the Battery
+ * optimization list does. A phone without that list leaves only adb.
+ */
+export type BatteryStage = "request" | "list" | "noList";
 
 export interface PermissionItem {
   key: keyof PermissionHealth;
@@ -13,11 +26,39 @@ export interface PermissionItem {
   steps?: string;
   granted: boolean;
   action: PermissionAction;
+  /** The Next card's button. "Allow" when absent. */
+  actionLabel?: string;
   /** Without it the app cannot do its main job. */
   essential: boolean;
 }
 
-export function permissionItems(h: PermissionHealth): PermissionItem[] {
+const BATTERY_STEPS: Record<
+  BatteryStage,
+  Pick<PermissionItem, "steps" | "action" | "actionLabel">
+> = {
+  request: {
+    action: "battery",
+    steps:
+      "Tap Allow. If Android asks, choose Allow. If it opens App battery usage instead, tap the words Allow background usage, not the switch, and choose Unrestricted.",
+  },
+  list: {
+    action: "batteryList",
+    actionLabel: "Open battery optimization",
+    steps:
+      "Your phone opened its own battery page, which cannot turn this on. In Battery optimization, show all apps, pick QCY and choose Don't optimize.",
+  },
+  noList: {
+    action: "batteryList",
+    actionLabel: "Try again",
+    steps:
+      "This phone has no Battery optimization list. Set it over USB instead: adb shell dumpsys deviceidle whitelist +com.local.qcyapp",
+  },
+};
+
+export function permissionItems(
+  h: PermissionHealth,
+  batteryStage: BatteryStage = "request",
+): PermissionItem[] {
   return [
     {
       key: "nearbyDevices",
@@ -39,12 +80,8 @@ export function permissionItems(h: PermissionHealth): PermissionItem[] {
       key: "batteryExempt",
       title: "Unrestricted battery",
       why: "Stops Android pausing the connection to your watch and buds.",
-      // Some phones open the App battery usage page instead of the dialog. Its switch alone only
-      // gives Optimized, which still counts as off: the choice sits behind the label.
-      steps:
-        "Tap Allow. If Android asks, choose Allow. If it opens App battery usage instead, tap the words Allow background usage, not the switch, and choose Unrestricted.",
+      ...BATTERY_STEPS[batteryStage],
       granted: h.batteryExempt,
-      action: "battery",
       essential: true,
     },
     {

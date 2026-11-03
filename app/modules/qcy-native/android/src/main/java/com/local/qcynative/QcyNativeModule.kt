@@ -2,6 +2,7 @@ package com.local.qcynative
 
 import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
+import android.content.ActivityNotFoundException
 import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,8 @@ import android.provider.Settings
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import android.util.Base64
+import com.facebook.react.bridge.ReactContext
+import com.facebook.react.modules.appearance.AppearanceModule
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
@@ -45,6 +48,20 @@ class QcyNativeModule : Module() {
 
   private fun packageUri() = Uri.parse("package:${context.packageName}")
 
+  /**
+   * React Native tells JS of a light/dark change only from `onConfigurationChanged`, which a new
+   * activity never gets. The JS runtime outlives the activity here (the connection service keeps
+   * the process), so a screen closed in dark mode at night and opened in the day stayed dark until
+   * the theme was changed by hand. Asking the module to compare on every return emits the change,
+   * and keeps its own last-sent value true so the next real switch is not swallowed either.
+   */
+  private fun resyncAppearance() {
+    val activity = appContext.currentActivity ?: return
+    (appContext.reactContext as? ReactContext)
+      ?.getNativeModule(AppearanceModule::class.java)
+      ?.onConfigurationChanged(activity)
+  }
+
   private fun launchableIntent() =
     Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
 
@@ -64,6 +81,7 @@ class QcyNativeModule : Module() {
     // scan. Does nothing while the scan is up.
     OnActivityEntersForeground {
       QcyBudsReady.sync(context)
+      resyncAppearance()
     }
 
     OnDestroy {
@@ -338,6 +356,18 @@ class QcyNativeModule : Module() {
 
     AsyncFunction("requestIgnoreBatteryOptimizations") {
       launch(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri()))
+    }
+
+    // Some phones (vivo's Funtouch) answer the request above with their own battery page, whose
+    // switch never sets the exemption. This list does, through "Don't optimize". False when the
+    // phone has no such screen.
+    AsyncFunction("openBatteryOptimizationList") {
+      try {
+        launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        true
+      } catch (e: ActivityNotFoundException) {
+        false
+      }
     }
 
     // Find phone
