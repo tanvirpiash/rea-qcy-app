@@ -1,24 +1,20 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 
 import {
   ListRow,
   Screen,
   SegmentedControl,
-  Skeleton,
   SwitchRow,
   toast,
   Section,
-  OptionSheet,
   Labeled,
 } from "../../../components";
-import { getDeviceManager } from "../../../devices";
 import { S7_CAPABILITIES } from "../../../protocols/watch";
 import { useSettingsStore } from "../../../store";
 import { space } from "../../../theme";
 import { minuteText } from "../format";
-import { languageName } from "../languages";
-import { CHANGES_WAIT, useWatchOnline } from "../session";
+import { CHANGES_WAIT } from "../session";
 import { ConnectionBanner, TimeSheet } from "../ui";
 
 const SCREEN_OPTIONS = S7_CAPABILITIES.screenOnSeconds.map((seconds) => ({
@@ -50,53 +46,6 @@ const TIME_TITLES: Record<TimeField, string> = {
   sedentaryStartMinute: "Remind from",
   sedentaryEndMinute: "Remind until",
 };
-
-function Language() {
-  const online = useWatchOnline();
-  const current = useSettingsStore((s) => s.watchLanguage);
-  const update = useSettingsStore((s) => s.update);
-  const [ids, setIds] = useState<number[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [open, setOpen] = useState(false);
-  const read = () => {
-    setFailed(false);
-    getDeviceManager()
-      .then((manager) => manager.watch?.queryDeviceSupportLanguage())
-      .then((list) => {
-        if (list) setIds(list.filter((id) => id >= 0));
-      })
-      .catch(() => setFailed(true));
-  };
-  const onOnline = useEffectEvent(read);
-  useEffect(() => {
-    if (online) onOnline();
-  }, [online]);
-  return (
-    <>
-      <ListRow
-        title="Watch language"
-        value={languageName(current)}
-        subtitle={
-          failed
-            ? "The watch did not list its languages. Tap to try again."
-            : !ids && !online
-              ? "Needs the watch: it lists its own languages"
-              : undefined
-        }
-        onPress={ids ? () => setOpen(true) : failed && online ? read : undefined}
-      />
-      {online && !ids && !failed && <Skeleton height={8} width={120} />}
-      <OptionSheet
-        visible={open}
-        title="Watch language"
-        options={(ids ?? []).map((id) => ({ value: id as number | null, label: languageName(id) }))}
-        value={current}
-        onSelect={(watchLanguage) => update({ watchLanguage })}
-        onClose={() => setOpen(false)}
-      />
-    </>
-  );
-}
 
 export function Display() {
   const handBrightScreen = useSettingsStore((state) => state.handBrightScreen);
@@ -184,7 +133,6 @@ export function Display() {
         )}
       </Section>
       <Section title="Regional">
-        <Language />
         <View style={{ paddingVertical: space.sm, gap: space.md }}>
           <Labeled label="Units">
             <SegmentedControl

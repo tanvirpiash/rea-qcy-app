@@ -86,7 +86,6 @@ describe("first session", () => {
       disturbEndMinute: 375,
       handBrightScreen: false,
       offScreenTime: 15,
-      watchLanguage: 2,
     });
   });
 

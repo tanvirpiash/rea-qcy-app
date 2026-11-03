@@ -107,8 +107,8 @@ describe("sanitizeSettings", () => {
   });
 
   test("keeps nullable fields, and null where null is allowed", () => {
-    const out = sanitizeSettings({ watchUserId: "123", weatherPlace: null, watchLanguage: null });
-    expect(out).toEqual({ watchUserId: "123", weatherPlace: null, watchLanguage: null });
+    const out = sanitizeSettings({ watchUserId: "123", weatherPlace: null, watchClassicMac: null });
+    expect(out).toEqual({ watchUserId: "123", weatherPlace: null, watchClassicMac: null });
   });
 
   test("todayCards keeps known cards once, and an empty list stays empty", () => {

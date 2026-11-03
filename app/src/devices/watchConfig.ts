@@ -204,14 +204,6 @@ export const WATCH_CONFIG: ConfigItem<unknown>[] = [
     read: async (c) => positive("offScreenTime", await c.queryScreenOnDuration()),
   }),
   item({
-    name: "language",
-    value: ({ settings: s }) => s.watchLanguage,
-    apply: async (c, v) => {
-      if (v !== null) await c.setLanguage(v);
-    },
-    read: async (c) => ({ watchLanguage: await c.queryDeviceCurrentLanguage() }),
-  }),
-  item({
     name: "findPhone",
     value: ({ settings: s }) => s.findPhoneSwitch,
     apply: (c, v) => c.sendFindPhoneSwitchStatus(v),
@@ -331,7 +323,6 @@ export function subscribeWatchSettings(
 ): void {
   client.on("screenAutoLight", ({ on }) => adopt({ handBrightScreen: on }));
   client.on("deviceScreenOnDuration", ({ seconds }) => adopt(positive("offScreenTime", seconds)));
-  client.on("deviceSetLanguage", ({ language }) => adopt({ watchLanguage: language }));
   client.on("continuousHeartRate", ({ enable }) => adopt({ autoRateCheck: enable }));
   client.on("heartRateHighestRemind", ({ enable, limit }) =>
     adopt({ alertHeartRateOn: enable, ...(plausibleHeartRate(limit) ? { maxHeart: limit } : {}) }),

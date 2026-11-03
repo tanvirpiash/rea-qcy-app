@@ -38,6 +38,7 @@ import {
   WatchClient,
   type WatchClientOptions,
   type WatchConnectionState,
+  WATCH_LANGUAGE,
   WatchTimeoutError,
 } from "../protocols/watch";
 import { useBudsStore } from "../store/buds";
@@ -741,6 +742,7 @@ export class DeviceManager {
     }
     this.readBackDue = true;
     await this.reconcileWatch();
+    await this.pinWatchLanguage(client);
     await this.refreshBluetoothCall();
     // History first: weather waits on the network, which must never hold up the watch's data.
     await this.syncNow();
@@ -748,6 +750,21 @@ export class DeviceManager {
       .flushCycle()
       .catch((error: unknown) => this.note("watch", `cycle: ${String(error)}`));
     await this.pushWeather(false);
+  }
+
+  /**
+   * The app is English only, and the watch with it, whatever the phone's language (owner, like the
+   * buds). Checked at each session, so a change made on the watch lasts until it next connects.
+   */
+  private async pinWatchLanguage(client: WatchClient): Promise<void> {
+    try {
+      const current = await client.queryDeviceCurrentLanguage();
+      if (current === WATCH_LANGUAGE.english) return;
+      await client.setLanguage(WATCH_LANGUAGE.english);
+      this.note("watch", `language ${current} set to English`);
+    } catch (error) {
+      this.note("watch", `language: ${String(error)}`);
+    }
   }
 
   /** Reads the Bluetooth call state and, while it is on, links the classic side as the vendor does. */

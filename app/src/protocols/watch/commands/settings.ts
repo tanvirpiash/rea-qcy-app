@@ -204,6 +204,8 @@ export const setFindWear = (state: number) => setByte(GENERAL, 0xab04, state);
 export const setFindMyPhone = (state: number) => setFindWear(state === 2 ? 0 : state);
 export const setDisconnectRemind = (on: boolean) => setByte(GENERAL, 0xab05, bool(on));
 export const setLanguage = (language: number) => setByte(GENERAL, 0xab06, language);
+/** Spec 5d.17. 0 follows the phone, 2 is English. */
+export const WATCH_LANGUAGE = { followPhone: 0, english: 2 } as const;
 export const LENGTH_UNIT = { metric: 0, imperial: 1 } as const;
 export const setLengthUnits = (unit: number) => setByte(GENERAL, 0xab07, unit);
 export const setScreenOnDuration = (seconds: number) => setByte(GENERAL, 0xab08, u8(seconds));

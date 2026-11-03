@@ -81,6 +81,7 @@ export {
   type TimeClockInfo,
   type TimeClockReading,
   type TwoWaySettings,
+  WATCH_LANGUAGE,
   type WorldClock,
   zoneFromOffsetSeconds,
 } from "./commands/settings";

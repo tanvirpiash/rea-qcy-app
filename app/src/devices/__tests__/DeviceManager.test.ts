@@ -82,6 +82,15 @@ class FakeWatch {
     if (this.reads.continuousHeartRate === undefined) throw new Error("no read");
     return this.reads.continuousHeartRate;
   }
+  /** 0 follows the phone, 2 is English. */
+  language = 0;
+  async queryDeviceCurrentLanguage() {
+    return this.language;
+  }
+  async setLanguage(v: number) {
+    this.language = v;
+    this.record("language", v);
+  }
   async sendFindPhoneSwitchStatus(on: boolean) {
     this.record("findPhoneSwitch", on);
   }
@@ -536,6 +545,20 @@ describe("bind and connect", () => {
     h.settings.autoRateCheck = !next;
     await h.manager.reconcileWatch();
     expect(h.watch.sent).toEqual([["hr", !next]]);
+  });
+
+  test("each session sets the watch to English, unless it already is", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    expect(h.watch.sent).toContainEqual(["language", 2]);
+    h.watch.sent = [];
+    await h.manager.disconnect("watch");
+    h.manager.reconnect("watch");
+    await tick(10);
+    expect(h.watch.sent).toContain("summary");
+    expect(h.watch.sent).not.toContainEqual(["language", 2]);
   });
 
   test("only a reset that happened forgets what the watch was sent", async () => {

@@ -73,8 +73,6 @@ export interface AppSettings {
   handBrightScreen: boolean;
   offScreenTime: number;
   findPhoneSwitch: boolean;
-  /** Language id the watch reported. Null until read. */
-  watchLanguage: number | null;
   /** Classic address for Bluetooth calls, from the watch. Unpaired on unbind. */
   watchClassicMac: string | null;
 
@@ -142,7 +140,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   handBrightScreen: d.handBrightScreenSwitchOpen,
   offScreenTime: 0,
   findPhoneSwitch: d.watchFindPhoneOpen,
-  watchLanguage: null,
   watchClassicMac: null,
   notifyMessageSwitch: false,
   notifyOthers: false,
@@ -164,7 +161,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 const NULLABLE: ReadonlySet<keyof AppSettings> = new Set<keyof AppSettings>([
   "watchUserId",
-  "watchLanguage",
   "watchClassicMac",
   "weatherPlace",
   "budsBaseMasterGainDb",
@@ -173,7 +169,6 @@ const NULLABLE: ReadonlySet<keyof AppSettings> = new Set<keyof AppSettings>([
 const NULLABLE_TYPE: Partial<Record<keyof AppSettings, string>> = {
   watchUserId: "string",
   watchClassicMac: "string",
-  watchLanguage: "number",
   budsBaseMasterGainDb: "number",
 };
 
