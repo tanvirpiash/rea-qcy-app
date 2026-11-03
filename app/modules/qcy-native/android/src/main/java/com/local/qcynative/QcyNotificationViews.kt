@@ -205,14 +205,14 @@ object QcyNotificationViews {
   private fun RemoteViews.bindSync(context: Context, lastSyncAt: Long?) {
     show(R.id.qcy_sync_icon, lastSyncAt != null)
     val now = System.currentTimeMillis()
-    val age = if (lastSyncAt == null) null else (now - lastSyncAt).coerceAtLeast(0L)
-    val recent = age != null && age < HOUR_MS
-    show(R.id.qcy_sync_age, recent)
-    show(R.id.qcy_sync_time, lastSyncAt != null && !recent)
-    if (recent && age != null) {
+    // Within the hour the chronometer counts; older syncs show a fixed time instead.
+    val recentAge = lastSyncAt?.let { (now - it).coerceAtLeast(0L) }?.takeIf { it < HOUR_MS }
+    show(R.id.qcy_sync_age, recentAge != null)
+    show(R.id.qcy_sync_time, lastSyncAt != null && recentAge == null)
+    if (recentAge != null) {
       setChronometer(
         R.id.qcy_sync_age,
-        SystemClock.elapsedRealtime() - age,
+        SystemClock.elapsedRealtime() - recentAge,
         "Synced %s ago",
         true
       )
