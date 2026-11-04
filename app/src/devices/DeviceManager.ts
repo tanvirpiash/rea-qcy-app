@@ -709,6 +709,7 @@ export class DeviceManager {
     this.readBackDue = true;
     await this.reconcileWatch();
     await this.pinWatchLanguage(client);
+    await this.logWatchDefaults(client);
     await this.refreshBluetoothCall();
     // History first: weather waits on the network, which must never hold up the watch's data.
     await this.syncNow();
@@ -730,6 +731,26 @@ export class DeviceManager {
       this.note("watch", `language ${current} set to English`);
     } catch (error) {
       this.note("watch", `language: ${String(error)}`);
+    }
+  }
+
+  /**
+   * Read only, into the wire log: whether the watch's own sleep tracking and heart-rate modes are on,
+   * which decides whether a worn night records sleep. Nothing reads it yet.
+   */
+  private async logWatchDefaults(client: WatchClient): Promise<void> {
+    try {
+      const d = await client.getDefaultConfiguration();
+      const flag = (on: boolean) => (on ? "on" : "off");
+      this.note(
+        "watch",
+        `defaults: sleep tracking ${flag(d.sciSleep)}, continuous HR ${flag(d.continuousHeartRate)}, ` +
+          `auto HR ${flag(d.autoHeartRate)}, running course ${flag(d.runningCourse)}, ` +
+          `jump rope ${flag(d.jumpRope)}, fat loss ${flag(d.scientificFatLoss)}, ` +
+          `fitness age ${flag(d.fitnessAge)}`,
+      );
+    } catch (error) {
+      this.note("watch", `defaults: ${String(error)}`);
     }
   }
 

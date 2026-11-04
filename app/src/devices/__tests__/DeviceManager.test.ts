@@ -90,6 +90,18 @@ class FakeWatch {
     this.language = v;
     this.record("language", v);
   }
+  async getDefaultConfiguration() {
+    this.record("defaults");
+    return {
+      sciSleep: false,
+      continuousHeartRate: false,
+      runningCourse: false,
+      autoHeartRate: true,
+      jumpRope: false,
+      scientificFatLoss: false,
+      fitnessAge: false,
+    };
+  }
   async sendFindPhoneSwitchStatus(on: boolean) {
     this.record("findPhoneSwitch", on);
   }
@@ -550,6 +562,19 @@ describe("bind and connect", () => {
     await tick(10);
     expect(h.watch.sent).toContain("summary");
     expect(h.watch.sent).not.toContainEqual(["language", 2]);
+  });
+
+  test("each session reads the watch's defaults once", async () => {
+    const h = await harness();
+    await h.manager.start();
+    await h.manager.bindWatch(foundWatch);
+    await tick(5);
+    expect(h.watch.sent.filter((s) => s === "defaults")).toHaveLength(1);
+    h.watch.sent = [];
+    await h.manager.disconnect("watch");
+    h.manager.reconnect("watch");
+    await tick(10);
+    expect(h.watch.sent.filter((s) => s === "defaults")).toHaveLength(1);
   });
 
   test("only a reset that happened forgets what the watch was sent", async () => {
