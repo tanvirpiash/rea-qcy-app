@@ -8,7 +8,6 @@ test("buds gain changes during an EQ edit wake nothing", () => {
     watch: false,
     notificationFilter: false,
     weatherPlace: false,
-    budsReady: false,
   });
 });
 
@@ -38,7 +37,6 @@ test("the week start is the app's alone and defaults to Saturday", () => {
     watch: false,
     notificationFilter: false,
     weatherPlace: false,
-    budsReady: false,
   });
 });
 
@@ -48,6 +46,5 @@ test("a new weather place pushes weather and is not a watch setting", () => {
     watch: false,
     notificationFilter: false,
     weatherPlace: true,
-    budsReady: false,
   });
 });

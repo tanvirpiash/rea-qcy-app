@@ -2,7 +2,7 @@
 
 import {
   addQcyListener,
-  budsReady,
+  budsNearby,
   calls,
   classicBluetooth,
   findPhone,
@@ -33,7 +33,7 @@ export { AlreadyBoundError, DeviceManager } from "./DeviceManager";
 
 const native: NativeBridge = {
   foregroundService,
-  budsReady,
+  budsNearby,
   notifications,
   calls,
   sms,
@@ -90,12 +90,6 @@ async function create(): Promise<DeviceManager> {
     profile: () => useProfileStore.getState(),
     weather: watchWeather,
     budsPanel: fetchControlPanel,
-    // Loaded on first use: those controls import this module, and a boot start may never need them.
-    setAnc: (composite) => {
-      import("../features/buds/controls")
-        .then(({ setAnc }) => setAnc(composite))
-        .catch(() => undefined);
-    },
     flushCycle,
     calendarOf: (epochSeconds) => deviceLocalTime(epochSeconds).calendar,
   });
@@ -105,8 +99,6 @@ async function create(): Promise<DeviceManager> {
     if (impact.watch) created.requestReconcile();
     if (impact.notificationFilter) created.applyNotificationFilter().catch(() => undefined);
     if (impact.weatherPlace) void created.pushWeather(true);
-    if (impact.budsReady) created.requestReadyMonitorUpdate();
-    if (settings.stepTask !== previous.stepTask) created.refreshStatus();
   });
   onlineManager.subscribe((online) => {
     if (online) created.retryWeather();

@@ -21,7 +21,6 @@ object QcyEvents {
   const val DISCOVERY_STATE = "classicDiscoveryState"
   const val FIND_PHONE_STOPPED = "findPhoneStopped"
   const val PERIODIC_TICK = "periodicTick"
-  const val NOTIFICATION_ACTION = "notificationAction"
   const val TIME_CHANGED = "timeChanged"
   const val BUDS_NEARBY = "budsNearby"
   const val BLUETOOTH_LINK_UP = "bluetoothLinkUp"
@@ -29,7 +28,7 @@ object QcyEvents {
   val ALL = arrayOf(
     SERVICE_STATE, NOTIFICATION, CALL_STATE, SMS, MEDIA, VOLUME, ADAPTER_STATE, BOND_STATE,
     PROFILE_STATE, CLASSIC_FOUND, DISCOVERY_STATE, FIND_PHONE_STOPPED, PERIODIC_TICK,
-    NOTIFICATION_ACTION, TIME_CHANGED, BUDS_NEARBY, BLUETOOTH_LINK_UP
+    TIME_CHANGED, BUDS_NEARBY, BLUETOOTH_LINK_UP
   )
 
   fun interface Sink {

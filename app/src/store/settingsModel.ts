@@ -98,8 +98,6 @@ export interface AppSettings {
   budsBaseMasterGainDb: number | null;
   /** Debug toggle for the first hardware run, buds-layer.md. */
   budsAuthOnTimeout: boolean;
-  /** Notify when the buds wake up. Kept natively too: it works with the app closed. */
-  budsReadyNotify: boolean;
 
   /** Today dashboard order. Cards left out are hidden. */
   todayCards: TodayCard[];
@@ -154,7 +152,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   weekStart: DEFAULT_WEEK_START,
   budsBaseMasterGainDb: null,
   budsAuthOnTimeout: false,
-  budsReadyNotify: true,
   todayCards: [...TODAY_CARDS],
   seenGuides: [],
 };
@@ -230,7 +227,6 @@ const APP_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof AppSetti
   "autoStart",
   "budsAuthOnTimeout",
   "budsBaseMasterGainDb",
-  "budsReadyNotify",
   "seenGuides",
   "todayCards",
   "weatherPlace",
@@ -251,6 +247,5 @@ export function settingsImpact(next: AppSettings, previous: AppSettings) {
     watch: keys.some((key) => !APP_ONLY_SETTINGS.has(key)),
     notificationFilter: NOTIFICATION_FILTER_SETTINGS.some((key) => keys.includes(key)),
     weatherPlace: keys.includes("weatherPlace"),
-    budsReady: keys.includes("budsReadyNotify"),
   };
 }

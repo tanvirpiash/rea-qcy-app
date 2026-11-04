@@ -152,13 +152,7 @@ function addComponents(application) {
       $: { "android:name": `${PREFIX}QcyPeriodicWake`, "android:exported": "false" },
     },
     {
-      $: { "android:name": `${PREFIX}QcyBudsReadyReceiver`, "android:exported": "false" },
-    },
-    {
-      $: {
-        "android:name": `${PREFIX}QcyNotificationActionReceiver`,
-        "android:exported": "false",
-      },
+      $: { "android:name": `${PREFIX}QcyBudsNearbyReceiver`, "android:exported": "false" },
     },
   ]);
 }

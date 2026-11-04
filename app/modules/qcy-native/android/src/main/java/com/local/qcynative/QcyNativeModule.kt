@@ -72,14 +72,14 @@ class QcyNativeModule : Module() {
     OnCreate {
       QcyEvents.attach(eventSink)
       PlatformMonitors.ensureStarted(context)
-      QcyBudsReady.linkUp = false
-      QcyBudsReady.sync(context)
+      QcyBudsNearby.linkUp = false
+      QcyBudsNearby.sync(context)
     }
 
     // Nothing else retries a scan that could not start: permission granted after launch, a failed
     // scan. Does nothing while the scan is up.
     OnActivityEntersForeground {
-      QcyBudsReady.sync(context)
+      QcyBudsNearby.sync(context)
       resyncAppearance()
     }
 
@@ -94,11 +94,10 @@ class QcyNativeModule : Module() {
 
     // Foreground service
 
-    AsyncFunction("startForegroundService") { statusJson: String ->
+    AsyncFunction("startForegroundService") {
       if (!QcyForegroundService.canStart(context)) {
         throw CodedException("ERR_PERMISSION", "BLUETOOTH_CONNECT is not granted", null)
       }
-      QcyForegroundService.setStatus(context, statusJson)
       try {
         QcyForegroundService.start(context)
       } catch (e: ForegroundServiceStartNotAllowedException) {
@@ -116,14 +115,6 @@ class QcyNativeModule : Module() {
 
     Function("isForegroundServiceRunning") {
       QcyForegroundService.isRunning
-    }
-
-    AsyncFunction("setForegroundStatus") { statusJson: String ->
-      QcyForegroundService.setStatus(context, statusJson)
-    }
-
-    Function("getForegroundStatus") {
-      QcyPrefs(context).deviceStatus
     }
 
     AsyncFunction("setBoundDevice") { address: String? ->
@@ -155,22 +146,21 @@ class QcyNativeModule : Module() {
       }
     }
 
-    // Buds case
+    // Buds nearby
 
-    AsyncFunction("configureBudsReady") { enabled: Boolean, address: String?, classicMac: String? ->
+    AsyncFunction("configureBudsNearby") { address: String?, classicMac: String? ->
       val prefs = QcyPrefs(context)
-      prefs.budsReadyEnabled = enabled
       prefs.budsAddress = address
       prefs.budsClassicMac = classicMac
-      QcyBudsReady.sync(context)
+      QcyBudsNearby.sync(context)
     }
 
     Function("setBudsLinkUp") { up: Boolean ->
-      QcyBudsReady.linkUp = up
+      QcyBudsNearby.linkUp = up
     }
 
     AsyncFunction("getBudsAdvertLog") {
-      QcyBudsReady.advertLog(context)
+      QcyBudsNearby.advertLog(context)
     }
 
     // Appearance

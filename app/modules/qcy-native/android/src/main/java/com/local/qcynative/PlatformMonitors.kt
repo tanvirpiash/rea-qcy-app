@@ -185,7 +185,7 @@ object PlatformMonitors {
             mapOf("state" to ClassicBluetooth.adapterStateName(state))
           )
           if (state == BluetoothAdapter.STATE_ON || state == BluetoothAdapter.STATE_OFF) {
-            QcyBudsReady.onAdapterChanged(context)
+            QcyBudsNearby.onAdapterChanged(context)
           }
         }
         BluetoothAdapter.ACTION_DISCOVERY_STARTED ->

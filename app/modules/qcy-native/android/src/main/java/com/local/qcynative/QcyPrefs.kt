@@ -16,11 +16,6 @@ class QcyPrefs(context: Context) {
     get() = prefs.getBoolean(KEY_AUTO_START, false)
     set(value) = prefs.edit().putBoolean(KEY_AUTO_START, value).apply()
 
-  /** The typed status from JS, as JSON, so a boot start can draw it before JS loads. */
-  var deviceStatus: String?
-    get() = prefs.getString(KEY_DEVICE_STATUS, null)
-    set(value) = prefs.edit().putString(KEY_DEVICE_STATUS, value).apply()
-
   var forwardingEnabled: Boolean
     get() = prefs.getBoolean(KEY_FORWARDING, false)
     set(value) = prefs.edit().putBoolean(KEY_FORWARDING, value).apply()
@@ -33,10 +28,6 @@ class QcyPrefs(context: Context) {
     get() = prefs.getStringSet(KEY_ALLOWLIST, null) ?: emptySet()
     set(value) = prefs.edit().putStringSet(KEY_ALLOWLIST, HashSet(value)).apply()
 
-  var budsReadyEnabled: Boolean
-    get() = prefs.getBoolean(KEY_BUDS_READY, false)
-    set(value) = prefs.edit().putBoolean(KEY_BUDS_READY, value).apply()
-
   var budsAddress: String?
     get() = prefs.getString(KEY_BUDS_ADDRESS, null)
     set(value) = prefs.edit().putString(KEY_BUDS_ADDRESS, value).apply()
@@ -44,20 +35,6 @@ class QcyPrefs(context: Context) {
   var budsClassicMac: String?
     get() = prefs.getString(KEY_BUDS_CLASSIC, null)
     set(value) = prefs.edit().putString(KEY_BUDS_CLASSIC, value).apply()
-
-  /** Last valid case percent from an advert, 0 when never seen. */
-  var budsLastCaseLevel: Int
-    get() = prefs.getInt(KEY_BUDS_CASE_LEVEL, 0)
-    set(value) = prefs.edit().putInt(KEY_BUDS_CASE_LEVEL, value).apply()
-
-  /** Elapsed-realtime milliseconds, kept here because adverts can arrive to a fresh process. */
-  var budsLastSeenAt: Long
-    get() = prefs.getLong(KEY_BUDS_SEEN, 0L)
-    set(value) = prefs.edit().putLong(KEY_BUDS_SEEN, value).apply()
-
-  var budsReadyAt: Long
-    get() = prefs.getLong(KEY_BUDS_READY_AT, 0L)
-    set(value) = prefs.edit().putLong(KEY_BUDS_READY_AT, value).apply()
 
   /** The alarm volume to put back after a ring, -1 when none. Outlives a killed process. */
   val findPhoneVolume: Int
@@ -108,15 +85,10 @@ class QcyPrefs(context: Context) {
     const val KEY_FIND_BUDS_ROUTE = "findBudsRoute"
     const val KEY_BOUND_DEVICE = "boundDevice"
     const val KEY_AUTO_START = "autoStart"
-    const val KEY_DEVICE_STATUS = "deviceStatus"
     const val KEY_FORWARDING = "forwardingEnabled"
     const val KEY_ALLOW_OTHERS = "allowOthers"
     const val KEY_ALLOWLIST = "allowlist"
-    const val KEY_BUDS_READY = "budsReadyEnabled"
     const val KEY_BUDS_ADDRESS = "budsAddress"
     const val KEY_BUDS_CLASSIC = "budsClassicMac"
-    const val KEY_BUDS_SEEN = "budsLastSeenAt"
-    const val KEY_BUDS_CASE_LEVEL = "budsLastCaseLevel"
-    const val KEY_BUDS_READY_AT = "budsReadyAt"
   }
 }

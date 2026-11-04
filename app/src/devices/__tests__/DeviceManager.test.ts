@@ -21,7 +21,6 @@ import {
 } from "../DeviceManager";
 import { Backoff, ConnectDeadlineError, ConnectionSupervisor, retryUntilDone } from "../supervisor";
 import type { NativeBridge } from "../nativeBridge";
-import type { DeviceStatus } from "../../../modules/qcy-native/types";
 
 const TIME_DEBOUNCE = 5;
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -222,34 +221,31 @@ function fakeNative() {
   const service = {
     running: false,
     startFailures: 0,
-    stored: null as DeviceStatus | null,
   };
   const periodicWake: (number | null)[] = [];
   const wakeLock: (number | "release")[] = [];
   const volume = { volume: 5, max: 15 };
-  const readyConfig: unknown[] = [];
+  const nearbyConfig: unknown[] = [];
   const linkUp: boolean[] = [];
   const native: NativeBridge = {
-    budsReady: {
-      configure: async (config) => void readyConfig.push(config),
+    budsNearby: {
+      configure: async (config) => void nearbyConfig.push(config),
       setLinkUp: (up) => void linkUp.push(up),
     },
     foregroundService: {
-      start: async (status) => {
+      start: async () => {
         if (service.startFailures > 0) {
           service.startFailures--;
           throw new Error("ERR_FGS_START_NOT_ALLOWED");
         }
         service.running = true;
-        log.push(["start", status]);
+        log.push("start");
       },
       stop: async () => {
         service.running = false;
         log.push("stop");
       },
       isRunning: () => service.running,
-      setStatus: async (status) => void log.push(["status", status]),
-      getStatus: () => service.stored,
       setBoundDevice: async () => {},
       setAutoStartEnabled: async () => {},
       holdWakeLock: async (ms) => void wakeLock.push(ms),
@@ -306,7 +302,7 @@ function fakeNative() {
     },
   };
   const fire = (event: string, payload: unknown) => listeners.get(event)?.(payload as never);
-  return { native, fire, log, service, listeners, periodicWake, wakeLock, readyConfig, linkUp };
+  return { native, fire, log, service, listeners, periodicWake, wakeLock, nearbyConfig, linkUp };
 }
 
 const scan = (
@@ -354,7 +350,6 @@ interface Harness {
   settings: AppSettings;
   scanResult: ((r: ScanResult) => void) | null;
   weather: { value: unknown; calls: boolean[] };
-  anc: number[];
   /** Calls to `flushCycle`, and how many of them fail. */
   cycle: { flushes: number; failures: number };
   /** What `calendarOf` answers: the day under the phone's current zone. */
@@ -368,7 +363,6 @@ async function harness(overrides: Partial<AppSettings> = {}): Promise<Harness> {
   const buds = new FakeBuds();
   const settings: AppSettings = { ...DEFAULT_SETTINGS, ...overrides };
   const weather = { value: null as unknown, calls: [] as boolean[] };
-  const anc: number[] = [];
   const h: Harness = {
     manager: null as never,
     watch,
@@ -378,7 +372,6 @@ async function harness(overrides: Partial<AppSettings> = {}): Promise<Harness> {
     settings,
     scanResult: null,
     weather,
-    anc,
     cycle: { flushes: 0, failures: 0 },
     day: "20260101",
   };
@@ -404,7 +397,6 @@ async function harness(overrides: Partial<AppSettings> = {}): Promise<Harness> {
       return weather.value as never;
     },
     budsPanel: async () => loadBundledPanel(),
-    setAnc: (composite) => void anc.push(composite),
     flushCycle: async () => {
       h.cycle.flushes++;
       if (h.cycle.failures > 0) {
@@ -413,7 +405,6 @@ async function harness(overrides: Partial<AppSettings> = {}): Promise<Harness> {
       }
     },
     calendarOf: () => h.day,
-    statusMinGapMs: 0,
     backoffDelays: [5, 10],
     adapterSettleMs: 0,
     timeChangeDebounceMs: TIME_DEBOUNCE,
@@ -732,24 +723,6 @@ describe("service", () => {
     h.manager.onForeground();
     await tick(5);
     expect(h.native.service.running).toBe(true);
-  });
-
-  test("status carries state, battery and today's steps", async () => {
-    const h = await harness();
-    await h.manager.start();
-    await h.manager.bindWatch(foundWatch);
-    await tick(5);
-    const last = h.native.log.filter((e) => Array.isArray(e) && e[0] === "status").at(-1) as [
-      string,
-      DeviceStatus,
-    ];
-    expect(last[1].buds).toBeUndefined();
-    expect(last[1].watch).toMatchObject({
-      connection: "connected",
-      battery: { percent: 88 },
-      steps: 100,
-      stepGoal: DEFAULT_SETTINGS.stepTask,
-    });
   });
 });
 
@@ -1118,7 +1091,7 @@ describe("periodic sync", () => {
     return h;
   };
 
-  test("live minutes raise today's steps and the notification's", async () => {
+  test("live minutes raise today's steps", async () => {
     const h = await connected();
     await h.manager.syncNow();
     expect(useWatchStore.getState().summary?.steps).toBe(100);
@@ -1136,11 +1109,6 @@ describe("periodic sync", () => {
       calorie: 2,
     });
     expect(useWatchStore.getState().summary?.steps).toBe(190);
-    await tick(5);
-    const last = h.native.log.filter((e) => Array.isArray(e) && e[0] === "status").at(-1) as
-      | [string, DeviceStatus]
-      | undefined;
-    expect(last?.[1].watch?.steps).toBe(190);
   });
 
   const drop = (h: Harness) => {
@@ -1458,20 +1426,6 @@ describe("the phone's clock or zone changes", () => {
     await settled();
     expect(useWatchStore.getState().summaryDay).toBe("20260102");
   });
-
-  test("the notification drops steps from before the zone moved the day", async () => {
-    const h = await bound();
-    await h.manager.syncNow();
-    h.watch.failTime = true;
-    h.day = "20260102";
-    h.native.log.length = 0;
-    h.native.fire("timeChanged", undefined);
-    await settled();
-    const last = h.native.log.filter((e) => Array.isArray(e) && e[0] === "status").at(-1) as
-      | [string, DeviceStatus]
-      | undefined;
-    expect(last?.[1].watch?.steps).toBeUndefined();
-  });
 });
 
 test("before boot read the database, the service and stored device are left alone", async () => {
@@ -1763,20 +1717,19 @@ describe("a connect that hangs", () => {
   });
 });
 
-describe("ready monitor", () => {
-  test("follows bind and unbind, and carries the setting", async () => {
-    const h = await harness({ budsReadyNotify: false });
+describe("nearby scan", () => {
+  test("follows bind and unbind", async () => {
+    const h = await harness();
     await h.manager.start();
     await h.manager.bindBuds(foundBuds);
     await tick(5);
-    expect(h.native.readyConfig.at(-1)).toEqual({
-      enabled: false,
+    expect(h.native.nearbyConfig.at(-1)).toEqual({
       address: "BB",
       classicMac: "CC:CC",
     });
     await h.manager.unbind("buds");
     await tick(5);
-    expect(h.native.readyConfig.at(-1)).toMatchObject({ address: null, classicMac: null });
+    expect(h.native.nearbyConfig.at(-1)).toMatchObject({ address: null, classicMac: null });
   });
 
   test("native code hears the link state, so nothing fires while connected", async () => {
@@ -1787,113 +1740,6 @@ describe("ready monitor", () => {
     expect(h.native.linkUp.at(-1)).toBe(true);
     await h.buds.disconnect();
     expect(h.native.linkUp.at(-1)).toBe(false);
-  });
-});
-
-test("the ongoing notification only updates when its status changes", async () => {
-  const h = await harness();
-  await h.manager.start();
-  await h.manager.bindWatch(foundWatch);
-  await tick(5);
-  const statuses = () => h.native.log.filter((e) => Array.isArray(e) && e[0] === "status").length;
-  const before = statuses();
-  await h.manager.updateService();
-  await h.manager.updateService();
-  expect(statuses()).toBe(before);
-});
-
-describe("notification status", () => {
-  const statuses = (h: Harness) =>
-    h.native.log
-      .filter((e): e is [string, DeviceStatus] => Array.isArray(e) && e[0] === "status")
-      .map(([, status]) => status);
-
-  test("a disconnected device keeps the last values from before the restart", async () => {
-    const h = await harness();
-    h.native.service.stored = {
-      watch: {
-        name: "GT",
-        connection: "connected",
-        battery: { percent: 61, charging: true },
-        steps: 500,
-        stepsDay: "20260101",
-        heartRate: 66,
-      },
-    };
-    await h.repos.devices.save({
-      kind: "watch",
-      deviceId: "WW",
-      modelId: 47860,
-      name: "GT",
-      productName: "QCY Active GT",
-      classicMac: null,
-      otherMac: null,
-      colorIndex: null,
-      firmwareVersion: null,
-      boundAt: 1,
-      lastConnectedAt: null,
-      lastBattery: null,
-    });
-    h.watch.failConnect = true;
-    await h.manager.start();
-    const started = h.native.log.find((e) => Array.isArray(e) && e[0] === "start") as [
-      string,
-      DeviceStatus,
-    ];
-    expect(started[1].watch).toMatchObject({
-      connection: "disconnected",
-      battery: { percent: 61 },
-      steps: 500,
-      heartRate: 66,
-    });
-    expect(started[1].watch?.battery?.charging).toBeUndefined();
-  });
-
-  test("an EQ change never touches the notification", async () => {
-    const h = await harness();
-    await h.manager.start();
-    await h.manager.bindBuds(foundBuds);
-    await tick(5);
-    const before = statuses(h).length;
-    h.buds.emit("eq", {});
-    h.buds.emit("eq", {});
-    await tick(5);
-    expect(statuses(h)).toHaveLength(before);
-  });
-
-  test("the ANC button takes the screens' path with the panel's command", async () => {
-    const h = await harness();
-    await h.manager.start();
-    await h.manager.bindBuds(foundBuds);
-    await tick(5);
-    h.native.fire("notificationAction", { action: "anc", mode: "transparency" });
-    const anc = useBudsStore.getState().panel.anc!;
-    expect(h.anc).toEqual([anc.modes.find((m) => m.key === "transparency")!.defaultCmd]);
-  });
-
-  test("a button with its device gone does nothing", async () => {
-    const h = await harness();
-    await h.manager.start();
-    await h.manager.bindBuds(foundBuds);
-    await tick(5);
-    await h.buds.disconnect();
-    h.native.fire("notificationAction", { action: "anc", mode: "normal" });
-    h.native.fire("notificationAction", { action: "sync" });
-    await tick(5);
-    expect(h.anc).toEqual([]);
-    expect(useDeviceStore.getState().syncing).toBe(false);
-  });
-
-  test("the sync button runs a sync", async () => {
-    const h = await harness();
-    await h.manager.start();
-    await h.manager.bindWatch(foundWatch);
-    await tick(5);
-    const before = useDeviceStore.getState().lastSyncAt;
-    await tick(2);
-    h.native.fire("notificationAction", { action: "sync" });
-    await tick(5);
-    expect(useDeviceStore.getState().lastSyncAt).toBeGreaterThan(before!);
   });
 });
 
@@ -2047,7 +1893,7 @@ describe("supervisor edge cases", () => {
 });
 
 describe("boot retried", () => {
-  test("a failure after subscribing does not subscribe twice", async () => {
+  test("a second start does not subscribe twice", async () => {
     const h = await harness();
     const { native } = h.native;
     const counts = new Map<string, number>();
@@ -2056,12 +1902,7 @@ describe("boot retried", () => {
       counts.set(event, (counts.get(event) ?? 0) + 1);
       return (addListener as (e: string, l: never) => { remove(): void })(event, listener);
     }) as typeof native.addListener;
-    const { getStatus } = native.foregroundService;
-    native.foregroundService.getStatus = () => {
-      native.foregroundService.getStatus = getStatus;
-      throw new Error("native not ready");
-    };
-    await expect(h.manager.start()).rejects.toThrow("native not ready");
+    await h.manager.start();
     await h.manager.start();
     expect([...counts.values()].every((count) => count === 1)).toBe(true);
     expect(counts.get("bluetoothAdapterState")).toBe(1);

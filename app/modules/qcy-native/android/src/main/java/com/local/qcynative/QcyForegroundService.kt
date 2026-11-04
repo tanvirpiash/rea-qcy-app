@@ -152,12 +152,8 @@ class QcyForegroundService : Service() {
     @Volatile
     private var hidden = false
 
-    /** JS has reported in this process. Until then a stored "connected" is from an earlier run. */
-    @Volatile
-    private var statusLive = false
-
     private const val TAG = "QcyForegroundService"
-    private const val CHANNEL_ID = "qcy_connection"
+    private const val CHANNEL_ID = "qcy_service"
     private const val NOTIFICATION_ID = 7301
     private const val NO_TASK = -1
     private const val JS_BOOT_WAKE_LOCK_MS = 30_000L
@@ -187,24 +183,6 @@ class QcyForegroundService : Service() {
 
     fun stop(context: Context) {
       context.stopService(Intent(context, QcyForegroundService::class.java))
-    }
-
-    /** Stores the status from JS and shows it, unless the user swiped the notification away. */
-    fun setStatus(context: Context, statusJson: String) {
-      QcyPrefs(context).deviceStatus = statusJson
-      statusLive = true
-      refreshNotification(context)
-    }
-
-    // Android has already removed the notification by onDestroy, and isRunning is still true until
-    // then. A status update in that gap posts it again with no service behind it, so the two are
-    // serialised and the stop has the last word.
-    @Synchronized
-    private fun refreshNotification(context: Context) {
-      if (isRunning && !hidden) {
-        context.getSystemService(NotificationManager::class.java)
-          .notify(NOTIFICATION_ID, buildNotification(context))
-      }
     }
 
     @Synchronized
@@ -250,21 +228,24 @@ class QcyForegroundService : Service() {
       lock.acquire(HANDOFF_WAKE_LOCK_MS)
     }
 
+    /**
+     * The one notification Android requires while the service runs. The owner swipes it away rather
+     * than reads it, so it is a fixed line in the lowest channel: no status bar icon, folded at the
+     * bottom of the shade, never updated, nothing private in it.
+     */
     private fun buildNotification(context: Context): Notification {
       val manager = context.getSystemService(NotificationManager::class.java)
       manager.createNotificationChannel(
-        NotificationChannel(CHANNEL_ID, "Device connection", NotificationManager.IMPORTANCE_LOW)
+        NotificationChannel(CHANNEL_ID, "Background connection", NotificationManager.IMPORTANCE_MIN)
+          .apply { setShowBadge(false) }
       )
-      val status = DeviceStatus.parse(QcyPrefs(context).deviceStatus, statusLive)
       val builder = Notification.Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.qcy_ic_status)
-        .setContentTitle("QCY")
-        .setContentText(QcyNotificationViews.statusLine(status))
+        .setContentText("Keeping your devices connected")
+        .setCategory(Notification.CATEGORY_SERVICE)
+        .setShowWhen(false)
         .setOngoing(true)
-        .setOnlyAlertOnce(true)
-        .setVisibility(Notification.VISIBILITY_PRIVATE)
-        .setPublicVersion(QcyNotificationViews.publicVersion(context, CHANNEL_ID, "Connected"))
-        .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        .setVisibility(Notification.VISIBILITY_PUBLIC)
         .setDeleteIntent(
           PendingIntent.getService(
             context,
@@ -273,13 +254,6 @@ class QcyForegroundService : Service() {
             PendingIntent.FLAG_IMMUTABLE
           )
         )
-      // Nothing stored yet means nothing to lay out: the plain title and text stand in.
-      if (!status.isEmpty) {
-        builder
-          .setStyle(Notification.DecoratedCustomViewStyle())
-          .setCustomContentView(QcyNotificationViews.ongoingCompact(context, status))
-          .setCustomBigContentView(QcyNotificationViews.ongoingBig(context, status))
-      }
       context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
         builder.setContentIntent(
           PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)

@@ -24,7 +24,7 @@ class QcyNotificationListener : NotificationListenerService() {
     super.onListenerConnected()
     // Android keeps this listener's process alive and restarts it, often with no service or JS.
     PlatformMonitors.ensureStarted(applicationContext)
-    QcyBudsReady.sync(applicationContext)
+    QcyBudsNearby.sync(applicationContext)
     QcyMedia.attach(applicationContext)
   }
 

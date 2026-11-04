@@ -8,7 +8,6 @@ import type {
   BondState,
   ClassicDevice,
   CreateBondResult,
-  DeviceStatus,
   HiddenCallResult,
   InstalledApp,
   MediaCommand,
@@ -24,20 +23,14 @@ import type {
 export type * from "./types";
 
 declare class QcyNativeModule extends NativeModule<QcyEvents> {
-  startForegroundService(statusJson: string): Promise<void>;
+  startForegroundService(): Promise<void>;
   stopForegroundService(): Promise<void>;
   isForegroundServiceRunning(): boolean;
-  setForegroundStatus(statusJson: string): Promise<void>;
-  getForegroundStatus(): string | null;
   setBoundDevice(address: string | null): Promise<void>;
   setAutoStartEnabled(enabled: boolean): Promise<void>;
   getAutoStartConfig(): { enabled: boolean; boundDevice: string | null };
   holdWakeLock(durationMs: number): Promise<void>;
-  configureBudsReady(
-    enabled: boolean,
-    address: string | null,
-    classicMac: string | null,
-  ): Promise<void>;
+  configureBudsNearby(address: string | null, classicMac: string | null): Promise<void>;
   setBudsLinkUp(up: boolean): void;
   getBudsAdvertLog(): Promise<string[]>;
   setAppNightMode(mode: AppearanceChoice): Promise<void>;
@@ -147,21 +140,9 @@ export const foregroundService = {
    * Rejects with ERR_PERMISSION without BLUETOOTH_CONNECT, or ERR_FGS_START_NOT_ALLOWED when called
    * from the background without a battery optimisation exemption.
    */
-  start: (status: DeviceStatus) => native.startForegroundService(JSON.stringify(status)),
+  start: () => native.startForegroundService(),
   stop: () => native.stopForegroundService(),
   isRunning: () => native.isForegroundServiceRunning(),
-  /** Stored natively, so a boot start can draw it before JS loads. Throttle at the caller. */
-  setStatus: (status: DeviceStatus) => native.setForegroundStatus(JSON.stringify(status)),
-  /** The last status sent, from an earlier run if need be. Null when there is none. */
-  getStatus: (): DeviceStatus | null => {
-    const stored = native.getForegroundStatus();
-    if (!stored) return null;
-    try {
-      return JSON.parse(stored) as DeviceStatus;
-    } catch {
-      return null;
-    }
-  },
   /** Bluetooth address of the bound device. The boot receiver needs one. */
   setBoundDevice: (address: string | null) => native.setBoundDevice(address),
   setAutoStartEnabled: (enabled: boolean) => native.setAutoStartEnabled(enabled),
@@ -176,10 +157,13 @@ export const foregroundService = {
   setPeriodicWake: (intervalMs: number | null) => native.setPeriodicWake(intervalMs),
 };
 
-export const budsReady = {
-  /** Stored natively: the scan and its receiver run with the app closed and survive a reboot. */
-  configure: (config: { enabled: boolean; address: string | null; classicMac: string | null }) =>
-    native.configureBudsReady(config.enabled, config.address, config.classicMac),
+export const budsNearby = {
+  /**
+   * Stored natively: the scan and its receiver run with the app closed and survive a reboot. A null
+   * address stops the scan.
+   */
+  configure: (config: { address: string | null; classicMac: string | null }) =>
+    native.configureBudsNearby(config.address, config.classicMac),
   setLinkUp: (up: boolean) => native.setBudsLinkUp(up),
   /** Newest last, `<epoch ms> <rssi> <hex>`. Bytes 2, 4, 8-10 and 17 are unknown. */
   advertLog: () => native.getBudsAdvertLog(),

@@ -94,46 +94,6 @@ export type ProfileStateEvent = {
 
 export type FindPhoneStoppedEvent = { reason: "user" | "timeout" | "app" };
 
-export type DeviceConnection = "connected" | "connecting" | "disconnected";
-
-/** A level to show. `charging` is only ever set while the device is connected. */
-export type BatteryLevel = { percent: number; charging?: boolean };
-
-/** The panel's mode keys, sent back unchanged when a notification button is tapped. */
-export type AncMode = "noiseCanceling" | "transparency" | "normal";
-
-/** One bound watch. Anything unknown is left out, so the notification never shows a made-up value. */
-export type WatchStatus = {
-  name: string;
-  connection: DeviceConnection;
-  battery?: BatteryLevel;
-  steps?: number;
-  /** Calendar day the steps belong to, so yesterday's count is never carried into today. */
-  stepsDay?: string;
-  stepGoal?: number;
-  heartRate?: number;
-  /** Epoch ms. */
-  lastSyncAt?: number;
-};
-
-export type BudsStatus = {
-  name: string;
-  connection: DeviceConnection;
-  /** Product colour, picks the image. */
-  colorIndex?: number;
-  left?: BatteryLevel;
-  right?: BatteryLevel;
-  case?: BatteryLevel;
-  anc?: AncMode;
-  /** Modes the panel offers, in button order. */
-  ancModes?: AncMode[];
-};
-
-/** Everything the ongoing notification shows. A device that is not bound is left out. */
-export type DeviceStatus = { watch?: WatchStatus; buds?: BudsStatus };
-
-export type NotificationAction = { action: "anc"; mode: AncMode } | { action: "sync" };
-
 /** What app lock keeps natively, readable before anything renders. */
 export type StoredAppLock = { enabled: boolean; lockAfter: string | null };
 
@@ -151,11 +111,9 @@ export type QcyEvents = {
   classicDiscoveryState(event: { discovering: boolean }): void;
   findPhoneStopped(event: FindPhoneStoppedEvent): void;
   periodicTick(): void;
-  /** A button on the ongoing notification. Dropped, not queued, when no listener is attached. */
-  notificationAction(event: NotificationAction): void;
   /** The phone's clock was set or its time zone changed. Daylight saving sends neither. */
   timeChanged(): void;
-  /** The bound buds are advertising with no link up. Only with Buds ready on, at most once a minute. */
+  /** The bound buds are advertising with no link up. At most once a minute. */
   budsNearby(): void;
   /** A Bluetooth link came up, classic or LE. Dropped, not queued, when no listener is attached. */
   bluetoothLinkUp(event: { address: string }): void;

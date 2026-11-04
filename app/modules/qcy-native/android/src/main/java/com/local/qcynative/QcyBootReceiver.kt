@@ -21,7 +21,7 @@ class QcyBootReceiver : BroadcastReceiver() {
     }
     // Independent of "start with the phone": none of this needs the service.
     PlatformMonitors.ensureStarted(context)
-    QcyBudsReady.sync(context)
+    QcyBudsNearby.sync(context)
     val prefs = QcyPrefs(context)
     if (!prefs.autoStart || prefs.boundDevice == null || !QcyForegroundService.canStart(context)) {
       return

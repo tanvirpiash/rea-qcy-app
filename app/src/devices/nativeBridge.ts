@@ -3,7 +3,6 @@
 import type {
   ClassicDevice,
   CreateBondResult,
-  DeviceStatus,
   HiddenCallResult,
   MediaCommand,
   MediaSession,
@@ -17,23 +16,17 @@ import type {
 
 export interface NativeBridge {
   foregroundService: {
-    start(status: DeviceStatus): Promise<void>;
+    start(): Promise<void>;
     stop(): Promise<void>;
     isRunning(): boolean;
-    setStatus(status: DeviceStatus): Promise<void>;
-    getStatus(): DeviceStatus | null;
     setBoundDevice(address: string | null): Promise<void>;
     setAutoStartEnabled(enabled: boolean): Promise<void>;
     holdWakeLock(durationMs: number): Promise<void>;
     setPeriodicWake(intervalMs: number | null): Promise<void>;
     releaseWakeLock(): Promise<void>;
   };
-  budsReady: {
-    configure(config: {
-      enabled: boolean;
-      address: string | null;
-      classicMac: string | null;
-    }): Promise<void>;
+  budsNearby: {
+    configure(config: { address: string | null; classicMac: string | null }): Promise<void>;
     setLinkUp(up: boolean): void;
   };
   notifications: { setFilter(filter: NotificationFilter): Promise<void> };

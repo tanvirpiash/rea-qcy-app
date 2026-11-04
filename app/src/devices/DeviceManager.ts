@@ -11,16 +11,11 @@
  * settings flow through `reconcile`.
  */
 
-import type {
-  AdapterState,
-  DeviceStatus,
-  NotificationAction,
-} from "../../modules/qcy-native/types";
+import type { AdapterState } from "../../modules/qcy-native/types";
 import { describeBleError } from "../ble/describeError";
 import type { BleCentral, GattLink, ScanResult, WireLog } from "../ble/types";
 import type { WatchWeather } from "../cloud/weather";
 import type { BoundDevice, DeviceKind, Repositories } from "../db/repositories";
-import type { HeartRateSample } from "../db/repositories/health";
 import { withDeadline } from "../lib/deadline";
 import {
   BUDS_MODEL_ID,
@@ -46,14 +41,6 @@ import { type DevicePhase, type FoundDevice, patchSlot, useDeviceStore } from ".
 import type { UserProfileState } from "../store/profileModel";
 import type { AppSettings } from "../store/settingsModel";
 import { useWatchStore } from "../store/watch";
-import {
-  ancCommand,
-  buildDeviceStatus,
-  type BudsInputs,
-  StatusThrottle,
-  type WatchInputs,
-  withLastKnown,
-} from "./deviceStatus";
 import type { NativeBridge } from "./nativeBridge";
 import { PhoneBridge } from "./phoneBridge";
 import { ATTEMPT_DEADLINE_MS, ConnectDeadlineError, ConnectionSupervisor } from "./supervisor";
@@ -131,14 +118,10 @@ export interface DeviceManagerDeps {
   weather(fahrenheit: boolean, force: boolean): Promise<WatchWeather | null>;
   /** The control panel for a firmware version: the server's, else the bundled capture. */
   budsPanel(firmwareVersion: string): Promise<PanelModel>;
-  /** The screens' ANC path: optimistic, reconciled, and it keeps every control showing the same. */
-  setAnc(composite: number): void;
   /** Sends a cycle change held back while the watch was away. It stays pending on failure. */
   flushCycle(): Promise<void>;
   calendarOf(epochSeconds: number): string;
   now?(): number;
-  /** Overrides the notification's update throttle. */
-  statusMinGapMs?: number;
   backoffDelays?: readonly number[];
   adapterSettleMs?: number;
   timeChangeDebounceMs?: number;
@@ -188,12 +171,6 @@ export class DeviceManager {
   /** Reads this firmware does not answer. Kept for the process. */
   private readonly unansweredReads = new Set<string>();
   private lastSync = Number.NEGATIVE_INFINITY;
-  private readonly statusThrottle: StatusThrottle;
-  /** Fills the gaps of a disconnected device, seeded from the native copy at boot. */
-  private lastStatus: DeviceStatus | null = null;
-  /** From the database, for values no client has reported in this run. */
-  private storedSteps: { day: string; steps: number } | null = null;
-  private storedHeartRate: HeartRateSample | null = null;
   private lastWeatherPush = Number.NEGATIVE_INFINITY;
   private weatherPushing: Promise<void> | null = null;
   private readonly liveSteps = new LiveSteps();
@@ -226,12 +203,6 @@ export class DeviceManager {
       note: (text) => this.note("watch", text),
     });
     this.supervisors = { watch: this.supervise("watch"), buds: this.supervise("buds") };
-    this.statusThrottle = new StatusThrottle({
-      now: this.now,
-      minGapMs: deps.statusMinGapMs,
-      send: (status) =>
-        this.quietly(deps.native.foregroundService.setStatus(status), "watch", "status update"),
-    });
   }
 
   private supervise(kind: DeviceKind): ConnectionSupervisor {
@@ -314,10 +285,8 @@ export class DeviceManager {
       this.phone.start();
       this.subscribeConnectivity();
     }
-    this.lastStatus = this.deps.native.foregroundService.getStatus();
-    await this.refreshStoredStatus();
     await this.updateService();
-    this.requestReadyMonitorUpdate();
+    this.requestNearbyScanUpdate();
     for (const device of devices) {
       if (device.kind === "buds" && device.firmwareVersion) {
         this.quietly(this.refreshBudsPanel(device.firmwareVersion), "buds", "panel");
@@ -382,7 +351,6 @@ export class DeviceManager {
       }
     });
     addListener("periodicTick", () => this.onPeriodicTick());
-    addListener("notificationAction", (event) => this.onNotificationAction(event));
     addListener("timeChanged", () => this.onTimeChanged());
     addListener("profileConnectionState", (event) => {
       // Classic audio came up, so the earbuds are out of the case and BLE will answer.
@@ -450,7 +418,6 @@ export class DeviceManager {
     const next = await this.deps.repos.devices.get("buds");
     if (!next || !useDeviceStore.getState().buds.bound) return;
     patchSlot("buds", { bound: next });
-    this.refreshStatus();
   }
 
   private note(device: DeviceKind, note: string): void {
@@ -558,7 +525,7 @@ export class DeviceManager {
     await this.deps.repos.devices.save(device);
     patchSlot("buds", { bound: device, phase: "disconnected", battery: found.battery });
     await this.updateService();
-    this.requestReadyMonitorUpdate();
+    this.requestNearbyScanUpdate();
     await this.pairClassic(device);
     this.supervisors.buds.enable();
   }
@@ -634,7 +601,7 @@ export class DeviceManager {
     await this.deps.repos.devices.remove(kind);
     patchSlot(kind, { bound: null, phase: "unbound", battery: null });
     await this.updateService();
-    if (kind === "buds") this.requestReadyMonitorUpdate();
+    if (kind === "buds") this.requestNearbyScanUpdate();
   }
 
   // ---- Watch session ----
@@ -663,7 +630,6 @@ export class DeviceManager {
       const last = samples.at(-1);
       if (!last) return;
       useWatchStore.setState({ liveHeartRate: { rate: last.rate, time: last.timestamp } });
-      this.refreshStatus();
     });
     client.on("fitnessDataUpdate", () => this.requestSync());
     client.on("motionCurrentMinute", (minute) => this.onLiveMinute(minute));
@@ -894,7 +860,6 @@ export class DeviceManager {
       "watch",
       "battery save",
     );
-    this.refreshStatus();
   }
 
   // ---- Sync ----
@@ -925,15 +890,14 @@ export class DeviceManager {
   }
 
   /**
-   * Steps climb as you walk, on screen and in the ongoing notification, also in the background:
-   * the watch sends these anyway, and the notification's own throttle caps the updates.
+   * Steps climb on screen as you walk. Kept in the background too: the watch sends these anyway,
+   * and the store is all they touch.
    */
   private onLiveMinute(minute: LiveMinute): void {
     this.lastMovementAt = this.now();
     const summary = this.liveSteps.add(minute, this.deps.calendarOf);
     if (!summary) return;
     useWatchStore.setState({ summary });
-    this.refreshStatus();
   }
 
   private requestSync(gapMs = SYNC_DEBOUNCE_MS): void {
@@ -959,8 +923,6 @@ export class DeviceManager {
    * and they would be saved under the phone's new one.
    */
   private async afterTimeChange(): Promise<void> {
-    await this.refreshStoredStatus();
-    this.refreshStatus();
     const client = this.watch;
     if (!client) return;
     await client.syncTime();
@@ -1048,8 +1010,6 @@ export class DeviceManager {
       this.liveSteps.reset(summary, readAt, summaryDay);
       useWatchStore.setState({ summary, summaryDay });
       useDeviceStore.setState({ lastSyncAt: this.now() });
-      await this.refreshStoredStatus();
-      this.refreshStatus();
     } catch (error) {
       this.note("watch", `sync stopped: ${String(error)}`);
       if (error instanceof WatchTimeoutError) await client.checkAlive();
@@ -1125,7 +1085,7 @@ export class DeviceManager {
     const publish = () => useBudsStore.setState({ snapshot: client.snapshot() });
     client.on("phase", (phase) => {
       publish();
-      this.deps.native.budsReady.setLinkUp(phase === "ready");
+      this.deps.native.budsNearby.setLinkUp(phase === "ready");
       if (phase === "ready") {
         patchSlot("buds", { phase: "connected" });
         this.supervisors.buds.up();
@@ -1155,7 +1115,6 @@ export class DeviceManager {
           "battery save",
         );
       }
-      this.refreshStatus();
     });
     client.on("firmware", () => {
       publish();
@@ -1195,8 +1154,6 @@ export class DeviceManager {
       "findDevice",
     ] as const;
     for (const event of snapshotOnly) client.on(event, publish);
-    // Only what the notification shows. EQ and every other control stay away from it.
-    for (const event of ["anc", "name"] as const) client.on(event, () => this.refreshStatus());
     return client;
   }
 
@@ -1209,107 +1166,17 @@ export class DeviceManager {
 
   // ---- Foreground service ----
 
-  private watchInputs(device: BoundDevice): WatchInputs {
-    const { watch, lastSyncAt } = useDeviceStore.getState();
-    const { batteryInfo, liveHeartRate, summary, summaryDay } = useWatchStore.getState();
-    const today = this.deps.calendarOf(this.now() / 1000);
-    // The summary lives in memory, so after midnight it is yesterday's until the next sync.
-    const liveSteps = summary && summaryDay === today ? summary.steps : null;
-    const stored = this.storedSteps?.day === today ? this.storedSteps.steps : null;
-    const heart = this.storedHeartRate;
-    const heartRate =
-      liveHeartRate && (!heart || liveHeartRate.time >= heart.time)
-        ? liveHeartRate.rate
-        : (heart?.rate ?? null);
-    return {
-      name: device.name,
-      phase: watch.phase,
-      battery: watch.battery,
-      charging: batteryInfo?.status === 1,
-      steps: liveSteps ?? stored,
-      stepGoal: this.deps.settings().stepTask,
-      heartRate,
-      lastSyncAt,
-    };
-  }
-
-  private budsInputs(device: BoundDevice): BudsInputs {
-    const { phase } = useDeviceStore.getState().buds;
-    const { snapshot, panel } = useBudsStore.getState();
-    return {
-      name: snapshot?.name || device.name,
-      phase,
-      colorIndex: device.colorIndex,
-      left: snapshot?.battery?.left ?? null,
-      right: snapshot?.battery?.right ?? null,
-      box: snapshot?.battery?.box ?? null,
-      anc: panel.anc,
-      ancState: snapshot?.anc?.state ?? null,
-    };
-  }
-
-  private currentStatus(): DeviceStatus {
-    const { watch, buds } = useDeviceStore.getState();
-    const today = this.deps.calendarOf(this.now() / 1000);
-    const status = withLastKnown(
-      buildDeviceStatus({
-        today,
-        watch: watch.bound && this.watchInputs(watch.bound),
-        buds: buds.bound && this.budsInputs(buds.bound),
-      }),
-      this.lastStatus,
-      today,
-    );
-    this.lastStatus = status;
-    return status;
-  }
-
-  /** Called on a value the notification shows. Throttled, and silent when nothing changed. */
-  refreshStatus(): void {
-    if (!useDeviceStore.getState().loaded) return;
-    if (this.deps.native.foregroundService.isRunning()) {
-      this.statusThrottle.push(this.currentStatus());
-    }
-  }
-
-  private async refreshStoredStatus(): Promise<void> {
-    const { health } = this.deps.repos;
-    const day = this.deps.calendarOf(this.now() / 1000);
-    try {
-      const [total, heartRate] = await Promise.all([
-        health.dailyTotal(day),
-        health.latestHeartRate(),
-      ]);
-      this.storedSteps = total ? { day, steps: total.steps } : null;
-      this.storedHeartRate = heartRate;
-    } catch (error) {
-      this.note("watch", `stored status: ${String(error)}`);
-    }
-  }
-
-  /** A notification button. It offers nothing the app lacks, so a stale tap is simply dropped. */
-  private onNotificationAction(event: NotificationAction): void {
-    if (event.action === "sync") {
-      if (this.watch) this.quietly(this.syncNow(), "watch", "notification sync");
-      return;
-    }
-    if (!this.buds) return;
-    const composite = ancCommand(useBudsStore.getState().panel.anc, event.mode);
-    if (composite !== null) this.deps.setAnc(composite);
-  }
-
-  /** The buds ready scan is native and survives the app, so it only needs telling what changed. */
-  private async updateReadyMonitor(): Promise<void> {
+  /** The buds scan is native and survives the app, so it only needs telling what changed. */
+  private async updateNearbyScan(): Promise<void> {
     const buds = useDeviceStore.getState().buds.bound;
-    await this.deps.native.budsReady.configure({
-      enabled: this.deps.settings().budsReadyNotify,
+    await this.deps.native.budsNearby.configure({
       address: buds?.deviceId ?? null,
       classicMac: buds?.classicMac ?? null,
     });
   }
 
-  requestReadyMonitorUpdate(): void {
-    this.quietly(this.updateReadyMonitor(), "buds", "ready monitor");
+  private requestNearbyScanUpdate(): void {
+    this.quietly(this.updateNearbyScan(), "buds", "nearby scan");
   }
 
   /** Running exactly while something is bound. A refused start waits for the next foreground. */
@@ -1323,20 +1190,12 @@ export class DeviceManager {
     try {
       if (!device) {
         await foregroundService.setBoundDevice(null);
-        this.statusThrottle.reset();
-        this.lastStatus = null;
         if (foregroundService.isRunning()) await foregroundService.stop();
         return;
       }
       await foregroundService.setBoundDevice(device.deviceId);
       await foregroundService.setAutoStartEnabled(this.deps.settings().autoStart);
-      const status = this.currentStatus();
-      if (foregroundService.isRunning()) {
-        this.statusThrottle.push(status);
-      } else {
-        await foregroundService.start(status);
-        this.statusThrottle.markSent(status);
-      }
+      if (!foregroundService.isRunning()) await foregroundService.start();
     } catch (error) {
       this.note(device?.kind ?? "watch", `service: ${String(error)}`);
     }

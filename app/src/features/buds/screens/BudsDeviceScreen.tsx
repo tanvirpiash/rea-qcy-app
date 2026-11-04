@@ -11,7 +11,6 @@ import {
   Screen,
   Sheet,
   Skeleton,
-  SwitchRow,
   Text,
   toast,
   toastOnFailure,
@@ -25,7 +24,6 @@ import { getDeviceManager } from "@/devices";
 import { haptic } from "@/lib/haptics";
 import { withTimeout } from "@/lib/withTimeout";
 import type { PanelActionItem } from "@/protocols/buds/panel";
-import { useSettingsStore } from "@/store";
 import { ICON_STROKE, iconSize, radius, space, useTheme } from "@/theme";
 
 import { Interactive, useLiveSheet } from "../components/common";
@@ -159,22 +157,6 @@ function RenameCard({ buds }: { buds: Buds }) {
   );
 }
 
-/** Phone side, so it works with the buds away. */
-function WakeNotificationCard() {
-  const enabled = useSettingsStore((s) => s.budsReadyNotify);
-  const update = useSettingsStore((s) => s.update);
-  return (
-    <Section>
-      <SwitchRow
-        title="Battery notification when buds wake"
-        subtitle="Shows battery levels when the buds start up"
-        value={enabled}
-        onChange={(value) => update({ budsReadyNotify: value })}
-      />
-    </Section>
-  );
-}
-
 function Firmware({ current, title }: { current: string; title: string }) {
   const query = useBudsFirmware(current);
   const check: FirmwareCheck = firmwareCheck(current, {
@@ -300,7 +282,6 @@ export function BudsDeviceScreen() {
       <InfoCard buds={buds} />
       <RenameCard buds={buds} />
       {view.firmware && <Firmware current={firmware} title={view.firmware.title} />}
-      <WakeNotificationCard />
       <SectionTitle>Audio connection</SectionTitle>
       <PairingCard address={bound.classicMac} />
       <PairedPhones buds={buds} />

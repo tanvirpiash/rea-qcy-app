@@ -2,7 +2,7 @@ import { Bug, RefreshCw } from "lucide-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 
-import { budsReady } from "../../../modules/qcy-native";
+import { budsNearby } from "../../../modules/qcy-native";
 import { exportWireLogToFolder, wireLog } from "@/ble/wireLogInstance";
 import { formatWireEntry } from "@/ble/wireLog";
 import { getDeviceManager } from "@/devices";
@@ -94,7 +94,7 @@ export default function Debug() {
   const [adverts, setAdverts] = useState<string[]>([]);
 
   const readAdverts = () => {
-    budsReady.advertLog().then(setAdverts, () => setAdverts([]));
+    budsNearby.advertLog().then(setAdverts, () => setAdverts([]));
   };
   const onOpen = useEffectEvent(readAdverts);
   useEffect(() => onOpen(), []);
