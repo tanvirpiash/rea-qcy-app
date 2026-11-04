@@ -8,6 +8,7 @@ import { signingProblem } from "./build-apk";
 
 const { applySigning } = require("../plugins/withReleaseSigning");
 const { setDarkWindowBackground } = require("../plugins/withQcyNative");
+const { setBuildCache } = require("../plugins/withGradleBuildCache");
 
 const GRADLE = `android {
     signingConfigs {
@@ -94,4 +95,22 @@ describe("signingProblem", () => {
     writeFileSync(keystore, "");
     expect(signingProblem(properties)).toBeNull();
   });
+});
+
+test("the Gradle build cache is on, set once, with the other properties kept", () => {
+  const before = [
+    { type: "comment", value: "Project-wide Gradle settings." },
+    { type: "property", key: "org.gradle.parallel", value: "true" },
+    { type: "property", key: "org.gradle.caching", value: "false" },
+  ];
+  const after = setBuildCache(before);
+  expect(after.filter((p: { key?: string }) => p.key === "org.gradle.caching")).toEqual([
+    { type: "property", key: "org.gradle.caching", value: "true" },
+  ]);
+  expect(after).toContainEqual(before[0]);
+  expect(after).toContainEqual(before[1]);
+});
+
+test("the build cache plugin is in the app config", () => {
+  expect(config.expo.plugins).toContain("./plugins/withGradleBuildCache");
 });

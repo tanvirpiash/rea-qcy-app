@@ -113,7 +113,9 @@ if (import.meta.main) {
   );
   const variant = dev ? "debug" : "release";
   const task = dev ? "assembleDebug" : "assembleRelease";
-  run(["./gradlew", task, "--no-daemon", "--console=plain"], join(APP, "android"), node);
+  // The daemon stays up between builds, so the next one skips starting and warming a JVM. It sees
+  // this build's environment each time, so the JDK and the Bun shim still apply.
+  run(["./gradlew", task, "--console=plain"], join(APP, "android"), node);
 
   const output = join(APP, `android/app/build/outputs/apk/${variant}/app-${variant}.apk`);
   const dist = join(APP, "..", "dist");

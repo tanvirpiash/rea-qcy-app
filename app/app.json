@@ -71,6 +71,7 @@
         }
       ],
       "./plugins/withQcyNative",
+      "./plugins/withGradleBuildCache",
       [
         "expo-localization",
         {
