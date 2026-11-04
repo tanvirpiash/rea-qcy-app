@@ -8,7 +8,7 @@ import {
   ancTabs,
   balanceLevels,
   buildPanelView,
-  envAdaptationLabel,
+  envAdaptationSubtitle,
   isAdaptiveComposite,
   powerTimerLabel,
 } from "../panelView";
@@ -89,11 +89,15 @@ describe("ANC", () => {
     expect(isAdaptiveComposite(65794)).toBe(false);
     expect(isAdaptiveComposite(null)).toBe(false);
   });
-  test("adaptation label is an index, zero is off", () => {
+  test("adaptation names only a level the switch could not have written", () => {
     const labels = ["", "Weak", "Medium", "Strong", ""];
-    expect(envAdaptationLabel(labels, 2)).toBe("Medium");
-    expect(envAdaptationLabel(labels, 0)).toBe("");
-    expect(envAdaptationLabel(labels, null)).toBe("");
+    expect(envAdaptationSubtitle(labels, 2)).toBe("Now: Medium");
+    expect(envAdaptationSubtitle(labels, 3)).toBe("Now: Strong");
+    // 1 is what turning it on writes, so it is not a measurement.
+    expect(envAdaptationSubtitle(labels, 1)).toBe("Strength follows your surroundings");
+    expect(envAdaptationSubtitle(labels, 4)).toBe("Strength follows your surroundings");
+    expect(envAdaptationSubtitle(labels, 0)).toBe("");
+    expect(envAdaptationSubtitle(labels, null)).toBe("");
   });
 });
 

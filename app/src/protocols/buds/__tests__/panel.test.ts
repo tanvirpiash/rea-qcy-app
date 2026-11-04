@@ -125,7 +125,8 @@ describe("real panel: EQ", () => {
 describe("real panel: ANC", () => {
   test("modes", () => {
     expect(anc.modes.map((m) => [m.key, m.name, m.viewType, m.defaultCmd])).toEqual([
-      ["noiseCanceling", "Noise canceling", 1, 65794],
+      // Adaptive, not the server's Noisy level 2 (65794).
+      ["noiseCanceling", "Noise canceling", 1, 66816],
       ["transparency", "Transparency", 3, 196868],
       ["normal", "Normal", 3, 131072],
     ]);

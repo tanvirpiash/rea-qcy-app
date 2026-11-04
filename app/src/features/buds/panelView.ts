@@ -104,9 +104,15 @@ export const isAdaptiveComposite = (composite: number | null): boolean =>
   ((composite >> 16) & 0xff) === 1 &&
   ((composite >> 8) & 0xff) === ADAPTIVE_SUB;
 
-/** Label for a 0x32 read. Zero means off, and the panel's first and last labels are blank. */
-export function envAdaptationLabel(labels: string[], value: number | null): string {
-  return value === null || value <= 0 ? "" : (labels[value] ?? "");
+/**
+ * Subtitle for environmental adaptation (0x32). Zero is off. Turning it on writes 1, the same value
+ * as Weak, so 1 cannot tell a measured level from the switch itself: only 2 and up name one. The
+ * panel's first and last labels are blank.
+ */
+export function envAdaptationSubtitle(labels: string[], value: number | null): string {
+  if (value === null || value <= 0) return "";
+  const measured = value >= 2 ? labels[value] : "";
+  return measured ? `Now: ${measured}` : "Strength follows your surroundings";
 }
 
 /** Balance 0..100 to the two channel levels. 50 is centred, and that is 100 on both sides. */

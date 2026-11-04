@@ -9,7 +9,7 @@ import { ancSceneCommand, resolveAncSelection, type PanelAncLayout } from "@/pro
 import { ICON_STROKE, iconSize, radius, space, useTheme } from "@/theme";
 
 import { CONTROL, setAnc, setEnvAdaptation, useBudsValue } from "../controls";
-import { ancStateOf, ancTabs, envAdaptationLabel, isAdaptiveComposite } from "../panelView";
+import { ancStateOf, ancTabs, envAdaptationSubtitle, isAdaptiveComposite } from "../panelView";
 import { InfoButton, useWaitedTooLong } from "./common";
 
 const ADAPTING_MS = 7000;
@@ -97,9 +97,14 @@ function AdaptingHint({ composite }: { composite: number | null }) {
 }
 
 function Scenes({ anc, composite }: { anc: PanelAncLayout; composite: number | null }) {
+  const envValue = useBudsValue(CONTROL.env, (s) => s?.envAdaptation ?? null);
   if (composite === null) return null;
   const { mode, scene, level } = resolveAncSelection(anc, ancStateOf(composite));
   if (!mode || mode.scenes.length === 0) return null;
+  // Adaptation picks the strength, so it only means something where there is one to pick, and
+  // while it is on the buds choose instead of the Strength control.
+  const env = scene && scene.levels > 1 ? mode.envAdaptation : null;
+  const adapting = env !== null && (envValue ?? 0) > 0;
   const select = (next: (typeof mode.scenes)[number]) =>
     setAnc(ancSceneCommand(next, Math.min(level ?? 0, next.levels - 1)));
   return (
@@ -124,7 +129,15 @@ function Scenes({ anc, composite }: { anc: PanelAncLayout; composite: number | n
         </Text>
       )}
       <AdaptingHint composite={composite} />
-      {scene && scene.levels > 1 && (
+      {env && (
+        <SwitchRow
+          title={env.name}
+          subtitle={envAdaptationSubtitle(env.labels, envValue) || undefined}
+          value={adapting}
+          onChange={setEnvAdaptation}
+        />
+      )}
+      {scene && scene.levels > 1 && !adapting && (
         <Labeled label="Strength">
           <SegmentedControl
             options={Array.from({ length: scene.levels }, (_, i) => ({
@@ -137,21 +150,6 @@ function Scenes({ anc, composite }: { anc: PanelAncLayout; composite: number | n
         </Labeled>
       )}
     </View>
-  );
-}
-
-function EnvAdaptation({ anc, composite }: { anc: PanelAncLayout; composite: number | null }) {
-  const value = useBudsValue(CONTROL.env, (s) => s?.envAdaptation ?? null);
-  if (composite === null) return null;
-  const env = resolveAncSelection(anc, ancStateOf(composite)).mode?.envAdaptation;
-  if (!env) return null;
-  return (
-    <SwitchRow
-      title={env.name}
-      subtitle={envAdaptationLabel(env.labels, value) || undefined}
-      value={(value ?? 0) > 0}
-      onChange={setEnvAdaptation}
-    />
   );
 }
 
@@ -170,7 +168,6 @@ export function AncCard({ anc, ready }: { anc: PanelAncLayout; ready: boolean })
         <>
           <ModeTabs anc={anc} composite={composite} />
           <Scenes anc={anc} composite={composite} />
-          <EnvAdaptation anc={anc} composite={composite} />
         </>
       ) : (
         <Skeleton height={92} rounded={radius.pill} />

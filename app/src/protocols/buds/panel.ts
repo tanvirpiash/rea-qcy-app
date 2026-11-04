@@ -466,15 +466,19 @@ function parseAncScene(json: Json): PanelAncScene {
 function parseAncMode(json: Json): PanelAncMode {
   const startCmd = int(json.startcmdid);
   const labels = Array.isArray(json.envAdaptation) ? json.envAdaptation.map(text) : null;
+  const scenes = objects(json.items).map(parseAncScene);
+  // The server starts noise cancelling on Noisy level 2, a poor fit for most rooms. Adaptive suits
+  // any of them, so a mode that offers it switches on with it.
+  const adaptive = scenes.find((scene) => scene.key === "adaptive");
   return {
     key: modeKey(startCmd),
     name: text(json.name),
     viewType: int(json.viewtype),
     startCmd,
     endCmd: int(json.endcmdid, startCmd),
-    defaultCmd: int(json.defaultcmd, startCmd),
+    defaultCmd: adaptive?.startCmd ?? int(json.defaultcmd, startCmd),
     images: images(json),
-    scenes: objects(json.items).map(parseAncScene),
+    scenes,
     envAdaptation: labels ? { name: text(json.envName), labels } : null,
   };
 }
