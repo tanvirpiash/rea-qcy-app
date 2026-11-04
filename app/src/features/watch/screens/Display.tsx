@@ -123,11 +123,9 @@ export function Display() {
   const sedentaryDays = useSettingsStore((state) => state.sedentaryDays);
   const weekStart = useSettingsStore((state) => state.weekStart);
   const dateFormat = useSettingsStore((state) => state.dateFormat);
-  const disconnectRemind = useSettingsStore((state) => state.disconnectRemind);
   const disturbFailed = useConfigFailed("doNotDisturb");
   const sedentaryFailed = useConfigFailed("sedentary");
   const dateFailed = useConfigFailed("timeFormat");
-  const disconnectFailed = useConfigFailed("disconnectRemind");
   const [sheet, setSheet] = useState<"days" | "dateFormat" | null>(null);
   const today = new Date();
   const units = useSettingsStore((state) => state.units);
@@ -256,16 +254,6 @@ export function Display() {
           subtitle={dateFailed ? NOT_ACCEPTED : undefined}
           value={dateFormatExample(dateFormat, today)}
           onPress={() => setSheet("dateFormat")}
-        />
-      </Section>
-      <Section title="Phone">
-        <SwitchRow
-          title="Phone left behind"
-          subtitle={
-            disconnectFailed ? NOT_ACCEPTED : "The watch alerts you when it loses the phone"
-          }
-          value={disconnectRemind ?? false}
-          onChange={(disconnectRemind) => update({ disconnectRemind })}
         />
       </Section>
       <DaysSheet

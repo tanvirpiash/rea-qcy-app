@@ -564,7 +564,7 @@ describe("bind and connect", () => {
     expect(h.watch.sent).not.toContainEqual(["language", 2]);
   });
 
-  test("each session reads the watch's defaults once", async () => {
+  test("each session reads the watch's defaults once, through the settings read", async () => {
     const h = await harness();
     await h.manager.start();
     await h.manager.bindWatch(foundWatch);

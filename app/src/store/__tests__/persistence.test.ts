@@ -134,20 +134,17 @@ describe("sanitizeSettings", () => {
         dateFormat: "ddMmYyyy",
         oxygenLowLimit: 85,
         sedentaryDays: 62,
-        disconnectRemind: null,
       }),
     ).toEqual({
       dateFormat: "ddMmYyyy",
       oxygenLowLimit: 85,
       sedentaryDays: 62,
-      disconnectRemind: null,
     });
     expect(
       sanitizeSettings({
         dateFormat: "iso",
         oxygenLowLimit: 70,
         sedentaryDays: 0,
-        disconnectRemind: "yes",
       }),
     ).toEqual({});
     expect(sanitizeSettings({ sedentaryDays: 128 })).toEqual({});

@@ -194,6 +194,14 @@ export const WATCH_CONFIG: ConfigItem<unknown>[] = [
     }),
   }),
   item({
+    name: "sleepTracking",
+    // Read through the default configuration, the only place the watch reports it. The Active GT
+    // came with it off (2026-11-04), and the vendor never sends it.
+    value: ({ settings: s }) => s.sleepTracking,
+    apply: (c, v) => c.setSciSleep(v),
+    read: async (c) => ({ sleepTracking: (await c.getDefaultConfiguration()).sciSleep }),
+  }),
+  item({
     name: "sedentary",
     value: ({ settings: s }) => {
       const from = split(s.sedentaryStartMinute);
@@ -249,14 +257,6 @@ export const WATCH_CONFIG: ConfigItem<unknown>[] = [
     name: "findPhone",
     value: ({ settings: s }) => s.findPhoneSwitch,
     apply: (c, v) => c.sendFindPhoneSwitchStatus(v),
-  }),
-  item({
-    name: "disconnectRemind",
-    // No read exists, so null (never chosen) sends nothing. Unverified on S7: the vendor stubs it.
-    value: ({ settings: s }) => s.disconnectRemind,
-    apply: async (c, v) => {
-      if (v !== null) await c.setDisconnectRemind(v);
-    },
   }),
   item({
     name: "smsQuickReply",

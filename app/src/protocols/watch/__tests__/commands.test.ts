@@ -88,7 +88,6 @@ describe("general settings", () => {
     expect(bytes(settings.setCameraStatus(2).out)).toBe("01 A5 AB 03 01 02");
     expect(bytes(settings.setFindWear(1).out)).toBe("01 A5 AB 04 01 01");
     expect(bytes(settings.setFindMyPhone(2).out)).toBe("01 A5 AB 04 01 00");
-    expect(bytes(settings.setDisconnectRemind(false).out)).toBe("01 A5 AB 05 01 00");
     expect(bytes(settings.setLanguage(2).out)).toBe("01 A5 AB 06 01 02");
     expect(bytes(settings.setLengthUnits(1).out)).toBe("01 A5 AB 07 01 01");
     expect(bytes(settings.setScreenOnDuration(10).out)).toBe("01 A5 AB 08 01 0A");

@@ -202,7 +202,8 @@ export const FIND_STATE = { close: 0, open: 1, deviceClosed: 2 } as const;
 export const setFindWear = (state: number) => setByte(GENERAL, 0xab04, state);
 /** Same packet as setFindWear, with 2 remapped to 0 (spec 5a.3). */
 export const setFindMyPhone = (state: number) => setFindWear(state === 2 ? 0 : state);
-export const setDisconnectRemind = (on: boolean) => setByte(GENERAL, 0xab05, bool(on));
+// 0xAB05 is not sent: the spec's 'disconnect remind' set general-config slot 5 on the Active GT
+// (read back by getDefaultConfiguration), 0 did not clear it, and the link degraded after it.
 export const setLanguage = (language: number) => setByte(GENERAL, 0xab06, language);
 /** Spec 5d.17. 0 follows the phone, 2 is English. */
 export const WATCH_LANGUAGE = { followPhone: 0, english: 2 } as const;

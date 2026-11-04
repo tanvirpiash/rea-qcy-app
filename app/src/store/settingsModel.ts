@@ -70,6 +70,8 @@ export interface AppSettings {
   oxygenStartMinute: number;
   oxygenEndMinute: number;
   moodPressureOpen: boolean;
+  /** The watch's own sleep tracking ('scientific sleep'). Off, the Active GT records no sleep. */
+  sleepTracking: boolean;
   moodPressureInterval: number;
   moodPressureStartMinute: number;
   moodPressureEndMinute: number;
@@ -90,11 +92,6 @@ export interface AppSettings {
   handBrightScreen: boolean;
   offScreenTime: number;
   findPhoneSwitch: boolean;
-  /**
-   * The watch alerts when it loses the phone. Null until chosen: the watch cannot report it and
-   * the vendor never sends it, so nothing goes out before the owner decides.
-   */
-  disconnectRemind: boolean | null;
   /** Classic address for Bluetooth calls, from the watch. Unpaired on unbind. */
   watchClassicMac: string | null;
 
@@ -152,6 +149,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   oxygenStartMinute: d.oxygenStartMinute,
   oxygenEndMinute: d.oxygenEndMinute,
   moodPressureOpen: d.moodPressureOpen,
+  sleepTracking: true,
   moodPressureInterval: d.moodPressureInterval,
   moodPressureStartMinute: d.moodPressureStartMinute,
   moodPressureEndMinute: d.moodPressureEndMinute,
@@ -167,7 +165,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   handBrightScreen: d.handBrightScreenSwitchOpen,
   offScreenTime: 0,
   findPhoneSwitch: d.watchFindPhoneOpen,
-  disconnectRemind: null,
   watchClassicMac: null,
   notifyMessageSwitch: false,
   notifyOthers: false,
@@ -189,7 +186,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
 const NULLABLE: ReadonlySet<keyof AppSettings> = new Set<keyof AppSettings>([
   "watchUserId",
   "watchClassicMac",
-  "disconnectRemind",
   "weatherPlace",
   "budsBaseMasterGainDb",
 ]);
@@ -197,7 +193,6 @@ const NULLABLE: ReadonlySet<keyof AppSettings> = new Set<keyof AppSettings>([
 const NULLABLE_TYPE: Partial<Record<keyof AppSettings, string>> = {
   watchUserId: "string",
   watchClassicMac: "string",
-  disconnectRemind: "boolean",
   budsBaseMasterGainDb: "number",
 };
 

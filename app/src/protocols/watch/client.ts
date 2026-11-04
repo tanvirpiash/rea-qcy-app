@@ -793,9 +793,6 @@ export class WatchClient {
   queryScreenOnDurationList() {
     return this.call(settings.queryScreenOnDurationList());
   }
-  setDisconnectRemind(on: boolean) {
-    return this.call(settings.setDisconnectRemind(on));
-  }
   setDoNotDisturb(config: settings.DoNotDisturb) {
     return this.call(settings.setDoNotDisturb(config));
   }

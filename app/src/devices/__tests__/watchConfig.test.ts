@@ -56,6 +56,7 @@ function reader(overrides: Record<string, unknown> = {}): WatchClient {
     getScreenAutoLightState: false,
     queryScreenOnDuration: 15,
     queryDeviceCurrentLanguage: 2,
+    getDefaultConfiguration: { sciSleep: false, continuousHeartRate: false, autoHeartRate: false },
     ...overrides,
   };
   return new Proxy({} as WatchClient, {
@@ -96,6 +97,7 @@ describe("first session", () => {
       disturbEndMinute: 375,
       handBrightScreen: false,
       offScreenTime: 15,
+      sleepTracking: false,
     });
   });
 
@@ -108,7 +110,12 @@ describe("first session", () => {
       get: (_, name) => async () => void sent.push(String(name)),
     });
     await reconcile(client, after, applied, () => {});
-    const readable = ["setContinuousHeartRate", "setDoNotDisturb", "setScreenAutoLight"];
+    const readable = [
+      "setContinuousHeartRate",
+      "setDoNotDisturb",
+      "setScreenAutoLight",
+      "setSciSleep",
+    ];
     expect(sent.filter((name) => readable.includes(name))).toEqual([]);
     // No read exists for these, so they still go out.
     expect(sent).toContain("setLengthUnits");
@@ -345,23 +352,16 @@ describe("hidden features on the wire", () => {
     expect(callOf(calls, "setActivityRemind")?.[1]).toMatchObject({ cycle: 62 });
   });
 
+  test("sleep tracking", async () => {
+    expect(callOf(await sendAll({ sleepTracking: true }), "setSciSleep")).toEqual([
+      "setSciSleep",
+      true,
+    ]);
+  });
+
   test("date format", async () => {
     const calls = await sendAll({ clock24h: true, dateFormat: "ddMmYyyy" });
     expect(callOf(calls, "setTimeDisplay")).toEqual(["setTimeDisplay", 2, 3]);
-  });
-
-  test("phone left behind is sent only once chosen", async () => {
-    expect(
-      callOf(await sendAll({ disconnectRemind: null }), "setDisconnectRemind"),
-    ).toBeUndefined();
-    expect(callOf(await sendAll({ disconnectRemind: true }), "setDisconnectRemind")).toEqual([
-      "setDisconnectRemind",
-      true,
-    ]);
-    expect(callOf(await sendAll({ disconnectRemind: false }), "setDisconnectRemind")).toEqual([
-      "setDisconnectRemind",
-      false,
-    ]);
   });
 
   test("low SpO2 alert", async () => {

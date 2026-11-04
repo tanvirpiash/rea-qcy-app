@@ -102,6 +102,8 @@ export function Health() {
   const oxygenLowAlert = useSettingsStore((state) => state.oxygenLowAlert);
   const oxygenLowLimit = useSettingsStore((state) => state.oxygenLowLimit);
   const moodPressureOpen = useSettingsStore((state) => state.moodPressureOpen);
+  const sleepTracking = useSettingsStore((state) => state.sleepTracking);
+  const sleepFailed = useConfigFailed("sleepTracking");
   const update = useSettingsStore((state) => state.update);
   const oxygenAlertFailed = useConfigFailed("oxygenLowAlert");
   const [field, setField] = useState<IntervalField>("heartRateInterval");
@@ -208,11 +210,13 @@ export function Health() {
         )}
       </Section>
       <Section title="Sleep">
-        <ListRow
+        <SwitchRow
           icon={METRIC_ICONS.sleep}
           iconColor={metric.sleep}
           title="Sleep tracking"
-          subtitle="Always on. Wear the watch to bed."
+          subtitle={sleepFailed ? NOT_ACCEPTED : "Records your sleep. Wear the watch to bed."}
+          value={sleepTracking}
+          onChange={(sleepTracking) => update({ sleepTracking })}
         />
       </Section>
       <OptionSheet
