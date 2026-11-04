@@ -1,5 +1,6 @@
 import {
   BedDouble,
+  Ear,
   Gamepad2,
   type LucideIcon,
   MonitorSmartphone,
@@ -12,11 +13,13 @@ import type { PanelSwitchItem } from "@/protocols/buds/panel";
 import { space, useTheme } from "@/theme";
 
 import { CONTROL, setSwitch, switchValue, useBudsValue } from "../controls";
+import { IN_EAR_CMD_ID } from "../panelView";
 
 const ICONS: Record<number, LucideIcon> = {
   9: Gamepad2,
   16: BedDouble,
   36: MonitorSmartphone,
+  [IN_EAR_CMD_ID]: Ear,
 };
 
 /** Rows with a `msg` change how the buds behave, so turning one on asks first. */

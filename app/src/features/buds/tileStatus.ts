@@ -9,11 +9,14 @@ import { matchSavedPreset, type EqSelection, type SavedEqPreset } from "./eqMath
 import type { BudsPanelView } from "./panelView";
 import { cleanKeyFunctionName, cleanOptionLabel } from "./text";
 
-/** Device is always on: its info, pairing help and Remove from this app do not come from the panel. */
-export const visibleTiles = (view: BudsPanelView) => ({
+/**
+ * Device is always on: its info, pairing help and Remove from this app do not come from the panel.
+ * `modes` is the Modes page's list, which can hold in-ear detection the panel does not name.
+ */
+export const visibleTiles = (view: BudsPanelView, modes: readonly PanelSwitchItem[]) => ({
   sound: view.eq !== null || view.balance !== null || view.beepVolume !== null,
   touch: view.keys !== null,
-  modes: view.switches.length > 0,
+  modes: modes.length > 0,
   find: view.find !== null,
   power: view.timingPowerOff !== null || view.disconnectPowerOff !== null,
   device: true,
@@ -29,11 +32,18 @@ export function eqStatus(
   return eq.presets.find((preset) => preset.id === selection.id)?.name ?? "";
 }
 
-/** The action a touch row has now, from the buds or else the panel's default. */
+/**
+ * The action a touch row has now. A reported value is named the way the panel names it; one the
+ * panel does not list is the buds' own setting, shown as Default rather than as a guess. With
+ * nothing reported yet, the panel's default.
+ */
 export function keyFunctionName(row: PanelKeyRow, reported: number | null | undefined): string {
-  const id = reported ?? row.defaultFunctionId;
-  const found = row.functions.find((fn) => fn.id === id);
-  return cleanKeyFunctionName(found?.name ?? row.defaultFunctionName);
+  if (reported != null) {
+    const found = row.functions.find((fn) => fn.id === reported);
+    return found ? cleanKeyFunctionName(found.name) : "Default";
+  }
+  const fallback = row.functions.find((fn) => fn.id === row.defaultFunctionId);
+  return cleanKeyFunctionName(fallback?.name ?? row.defaultFunctionName);
 }
 
 /** Double touch is the one people change, so it speaks for the rest. */

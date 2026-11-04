@@ -81,6 +81,19 @@ describe("real panel: keys", () => {
     expect(keys.left.rows[1]!.callFunctionName).toBe("Answer/end call");
     expect(keys.left.rows[0]!.callFunctionName).toBeNull();
   });
+
+  test("a panel's long_press row is read too", () => {
+    const row = {
+      name: "Long press",
+      music: "Gaming mode",
+      character: "00000009-0000-1000-8000-00805f9b34fb",
+      list: [{ name: "Gaming mode", cmd: "07" }],
+    };
+    const parsed = parsePanel({ layouts: [{ type: 1, left: { long_press: row } }] }).keys!;
+    expect(parsed.left.rows.map((r) => [r.gesture, r.event, r.defaultFunctionId])).toEqual([
+      ["long", KEY_EVENT.leftLong, 7],
+    ]);
+  });
 });
 
 describe("real panel: EQ", () => {

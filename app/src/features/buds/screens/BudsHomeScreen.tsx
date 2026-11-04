@@ -20,7 +20,7 @@ import { AncCard } from "../components/AncControl";
 import { BudsHero } from "../components/BudsHero";
 import { Interactive, OFFLINE_CONTROLS_NOTE } from "../components/common";
 import { CONTROL, readEqSelection, refreshBuds, useBudsValue, useSwitchStates } from "../controls";
-import { powerTimerLabel } from "../panelView";
+import { modeSwitches, powerTimerLabel } from "../panelView";
 import { useBudsPrefs } from "../prefs";
 import {
   eqStatus,
@@ -158,7 +158,7 @@ export function BudsHomeScreen() {
 
   const { view, connected, snapshot } = buds;
   const ready = connected && snapshot?.anc != null;
-  const tiles = visibleTiles(view);
+  const tiles = visibleTiles(view, modeSwitches(view, snapshot?.inEar ?? null));
   return (
     <Screen
       title={buds.bound.productName}

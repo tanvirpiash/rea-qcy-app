@@ -75,7 +75,8 @@ function images(json: Json): PanelImages {
   };
 }
 
-export type KeyGesture = "single" | "double" | "triple";
+/** `quad` has no panel field: the app adds it when the buds' key table carries the event. */
+export type KeyGesture = "single" | "double" | "triple" | "quad" | "long";
 
 export interface PanelKeyFunction {
   id: number;
@@ -381,6 +382,7 @@ function parseKeySide(side: "left" | "right", json: unknown): PanelKeySide {
     ["single", source.single_click],
     ["double", source.double_click],
     ["triple", source.three_click],
+    ["long", source.long_press],
   ];
   return {
     image: text(source.image),

@@ -4,12 +4,14 @@ import { concat, fromHex, hex } from "@/lib/bytes";
 
 import { OP } from "../constants";
 import {
+  ADV_READ_ALL_MASK,
   advReadParams,
   IN_EAR_READ_MASK,
   inEarParams,
   legacyEqReadParams,
   legacyEqSetParams,
   packLtv,
+  parseAdvInfo,
   parseAdvNotify,
   parseLtvs,
   parseSysInfoUpdate,
@@ -49,6 +51,12 @@ describe("section 5 worked examples", () => {
   test("5.3 in-ear read", () => {
     expect(hex(encodeCommand(OP.GetAdvInfo, SN, advReadParams(IN_EAR_READ_MASK)))).toBe(
       "FE DC BA C0 C1 00 05 11 00 00 01 00 EF",
+    );
+  });
+
+  test("ADV read of every attribute", () => {
+    expect(hex(encodeCommand(OP.GetAdvInfo, SN, advReadParams(ADV_READ_ALL_MASK)))).toBe(
+      "FE DC BA C0 C1 00 05 11 FF FF FF FF EF",
     );
   });
 
@@ -181,5 +189,21 @@ describe("device notifications", () => {
 
   test("op 0xC2 needs 18 bytes", () => {
     expect(parseAdvNotify(new Uint8Array(17))).toBeNull();
+  });
+});
+
+describe("ADV info", () => {
+  test("in-ear is on for 1 and off for 2, beside other attributes", () => {
+    expect(parseAdvInfo(fromHex("03 00 32 3C 02 08 01")).inEar).toBe(true);
+    expect(parseAdvInfo(fromHex("02 08 02")).inEar).toBe(false);
+    expect(parseAdvInfo(fromHex("03 00 32 3C 02 08 02")).attrs.map((a) => a.attr)).toEqual([0, 8]);
+  });
+
+  test("anything else proves nothing", () => {
+    expect(parseAdvInfo(new Uint8Array()).inEar).toBeNull();
+    expect(parseAdvInfo(fromHex("03 00 32 3C")).inEar).toBeNull();
+    expect(parseAdvInfo(fromHex("02 08 00")).inEar).toBeNull();
+    expect(parseAdvInfo(fromHex("02 08 FF")).inEar).toBeNull();
+    expect(parseAdvInfo(fromHex("01 08")).inEar).toBeNull();
   });
 });

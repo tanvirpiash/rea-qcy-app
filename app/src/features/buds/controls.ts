@@ -24,6 +24,7 @@ import { findBuds } from "../../../modules/qcy-native";
 import { ControlEngine, type ControlCommand } from "./controlEngine";
 import { eqSelectionFrom, type EqSelection } from "./eqMath";
 import { FIND_SECONDS } from "./findDevice";
+import { IN_EAR_CMD_ID } from "./panelView";
 import { useBudsPrefs } from "./prefs";
 
 const useOverlay = create<{ overlay: Readonly<Record<string, unknown>> }>(() => ({ overlay: {} }));
@@ -183,6 +184,7 @@ export const switchValue = (state: BudsSnapshot | null, cmdId: number): boolean 
   if (cmdId === 9) return state?.gameMode ?? null;
   if (cmdId === 16) return state?.sleepMode ?? null;
   if (cmdId === 36) return state?.dualDevice ?? null;
+  if (cmdId === IN_EAR_CMD_ID) return state?.inEar ?? null;
   return null;
 };
 
@@ -207,6 +209,7 @@ export function setSwitch(item: PanelSwitchItem, on: boolean): void {
         if (item.cmdId === 9) await buds.readGameMode();
         else if (item.cmdId === 16) await buds.readSleepMode();
         else if (item.cmdId === 36) await buds.readDualDevice();
+        else if (item.cmdId === IN_EAR_CMD_ID) await buds.readInEar();
       },
     },
     (s) => switchValue(s, item.cmdId),

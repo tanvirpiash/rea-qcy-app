@@ -6,14 +6,16 @@ import { budsImages } from "@/cloud/products";
 import { Card, EmptyState, Screen, SegmentedControl, Text, OptionSheet } from "@/components";
 import { ScalePressable } from "@/components/Pressable";
 import { DeviceNotice, LastKnownTag } from "@/features/devices/DeviceLink";
-import type { PanelKeyRow, PanelKeySide } from "@/protocols/buds/panel";
+import type { PanelKeyRow } from "@/protocols/buds/panel";
 import { t } from "@/strings";
 import { radius, space, useTheme } from "@/theme";
 import { Hand } from "lucide-react-native";
 
 import { InfoButton, Interactive } from "../components/common";
 import { CONTROL, setKeyFunction, useBudsValue } from "../controls";
+import { keyRows } from "../keyRows";
 import { cleanKeyFunctionName } from "../text";
+import { keyFunctionName } from "../tileStatus";
 import { useBuds } from "../useBuds";
 
 type Mode = "audio" | "call";
@@ -37,10 +39,8 @@ function ActionCell({
     CONTROL.key(row.event),
     (s) => s?.keyFunctions.get(row.event) ?? null,
   );
-  const id = reported ?? row.defaultFunctionId;
-  const action = row.functions.find((fn) => fn.id === id)?.name ?? row.defaultFunctionName;
   const call = mode === "call";
-  const text = call ? (row.callFunctionName ?? "No action") : cleanKeyFunctionName(action);
+  const text = call ? (row.callFunctionName ?? "No action") : keyFunctionName(row, reported);
   return (
     <ScalePressable
       disabled={call}
@@ -65,13 +65,13 @@ function ActionCell({
 function BudColumn({
   title,
   image,
-  side,
+  rows,
   mode,
   onPick,
 }: {
   title: string;
   image: number;
-  side: PanelKeySide;
+  rows: readonly PanelKeyRow[];
   mode: Mode;
   onPick(row: PanelKeyRow): void;
 }) {
@@ -88,7 +88,7 @@ function BudColumn({
           {title}
         </Text>
       </View>
-      {side.rows.map((row) => (
+      {rows.map((row) => (
         <ActionCell key={row.event} row={row} mode={mode} onPick={onPick} />
       ))}
     </View>
@@ -117,6 +117,10 @@ export function BudsTouchScreen() {
     );
   }
   const images = budsImages(bound?.colorIndex ?? null);
+  // Gestures the panel leaves out have no known in-call action, so Calls shows the panel's alone.
+  const reported = snapshot?.keyFunctions ?? new Map<number, number>();
+  const rowsFor = (side: PanelKeyRow["side"]) =>
+    mode === "call" ? keys[side].rows : keyRows(side, keys[side], reported);
   const current = row ? (snapshot?.keyFunctions.get(row.event) ?? row.defaultFunctionId) : null;
   return (
     <Screen title="Touch controls" back right={<InfoButton title={keys.name} info={keys.info} />}>
@@ -133,14 +137,14 @@ export function BudsTouchScreen() {
             <BudColumn
               title={t("v2_common_leftear")}
               image={images.left}
-              side={keys.left}
+              rows={rowsFor("left")}
               mode={mode}
               onPick={pick}
             />
             <BudColumn
               title={t("v2_common_rightear")}
               image={images.right}
-              side={keys.right}
+              rows={rowsFor("right")}
               mode={mode}
               onPick={pick}
             />

@@ -6,11 +6,12 @@ import { radius } from "@/theme";
 
 import { Interactive, OFFLINE_CONTROLS_NOTE } from "../components/common";
 import { SwitchTiles } from "../components/SwitchTiles";
+import { modeSwitches } from "../panelView";
 import { useBuds } from "../useBuds";
 
 export function BudsModesScreen() {
-  const { view, connected, loaded, bound } = useBuds();
-  const { switches } = view;
+  const { view, connected, loaded, bound, snapshot } = useBuds();
+  const switches = modeSwitches(view, snapshot?.inEar ?? null);
   if (!loaded) {
     return (
       <Screen title="Modes" back>

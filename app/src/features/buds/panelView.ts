@@ -67,6 +67,35 @@ export function buildPanelView(panel: PanelModel): BudsPanelView {
   };
 }
 
+/** Panel switch type for in-ear detection (`SingleSwitchItemView`), and its QCY id `cmdid`. */
+export const IN_EAR_ITEM_TYPE = 201;
+export const IN_EAR_CMD_ID = 6;
+
+/**
+ * In-ear detection as the panel would list it. Panel 32882 has no such row, yet the buds may still
+ * have the setting on the JL ADV path (attr 8), so this stands in for it once they prove it.
+ */
+export const IN_EAR_SWITCH: PanelSwitchItem = {
+  kind: "switch",
+  itemType: IN_EAR_ITEM_TYPE,
+  inMoreSettings: false,
+  title: "In-ear detection",
+  msg: "",
+  cmdId: IN_EAR_CMD_ID,
+  character: "",
+  onCmd: "",
+  offCmd: "",
+};
+
+/**
+ * The Modes page's switches: the panel's, then in-ear detection when the buds answered an ADV read
+ * on this connection with a valid value (`inEar` not null). A panel's own in-ear row wins.
+ */
+export function modeSwitches(view: BudsPanelView, inEar: boolean | null): PanelSwitchItem[] {
+  const listed = view.switches.some((item) => item.itemType === IN_EAR_ITEM_TYPE);
+  return listed || inEar === null ? view.switches : [...view.switches, IN_EAR_SWITCH];
+}
+
 const MODE_ORDER: Record<string, number> = { noiseCanceling: 0, normal: 1, transparency: 2 };
 
 export interface AncTab {

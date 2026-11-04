@@ -106,8 +106,9 @@ export const QCY = {
 
 /**
  * Key events (section 5.9). Events 1..6 are the panel's rows. The rest come from the spec.
- * UNVERIFIED: quad, long and in-call events have no row in panel-32882, so firmware 2.0.5 may
- * reject them.
+ * Firmware 2.0.5's key table (`FE 01 2B`) also returns 7..10, so quad and long have a slot there:
+ * long press reads 07 (gaming) left and 0B (ANC) right. UNVERIFIED: whether it accepts writes to
+ * them, and whether it detects four taps at all. The in-call events 21..30 are not in its table.
  */
 export const KEY_EVENT = {
   leftSingle: 1,
