@@ -5,6 +5,9 @@ import { View } from "react-native";
 import { budsReady } from "../../../modules/qcy-native";
 import { exportWireLogToFolder, wireLog } from "@/ble/wireLogInstance";
 import { formatWireEntry } from "@/ble/wireLog";
+import { getDeviceManager } from "@/devices";
+import { hex } from "@/lib/bytes";
+import { withBusy } from "@/lib/withBusy";
 import {
   Button,
   Card,
@@ -23,6 +26,60 @@ import { useBudsStore, useDeviceStore, useSettingsStore, useWatchStore } from "@
 import { space } from "@/theme";
 
 const SHOWN = 60;
+
+/** AI ANC's QCY ids in the vendor app: 84 current setting, 85 default configs, 86 saved configs. */
+const AI_ANC_IDS = [
+  { id: 84, label: "84 current setting" },
+  { id: 85, label: "85 default configs" },
+  { id: 86, label: "86 saved configs" },
+];
+
+/**
+ * Asks the buds whether they know AI ANC. The server panel for 32882 has no AI ANC row, but only
+ * the firmware can say for sure. Reads only: nothing on the buds changes.
+ */
+function AiAncProbe() {
+  const budsPhase = useBudsStore((s) => s.snapshot?.phase);
+  const [busy, setBusy] = useState(false);
+  const [results, setResults] = useState<string[]>([]);
+  const probe = () =>
+    withBusy(setBusy, async () => {
+      const buds = (await getDeviceManager()).buds;
+      if (!buds) {
+        toast("Connect the buds first");
+        return;
+      }
+      const lines: string[] = [];
+      for (const { id, label } of AI_ANC_IDS) {
+        const answer = await buds.probe(id).then(
+          (data) => (data.length === 0 ? "answered, empty" : `answered: ${hex(data)}`),
+          (error: unknown) =>
+            `no answer (${error instanceof Error ? error.message : String(error)})`,
+        );
+        lines.push(`${label}: ${answer}`);
+        setResults([...lines]);
+      }
+    });
+  return (
+    <Section title="AI ANC probe">
+      <Text variant="label" tone="muted">
+        Reads AI ANC ids 84 to 86 from the buds. Reads only, nothing changes. Answers with data mean
+        the firmware has AI ANC.
+      </Text>
+      <Button
+        label="Ask buds about AI ANC"
+        busy={busy}
+        disabled={budsPhase !== "ready"}
+        onPress={() => void probe()}
+      />
+      {results.map((line) => (
+        <Text key={line} selectable variant="caption" tone="muted" mono>
+          {line}
+        </Text>
+      ))}
+    </Section>
+  );
+}
 
 export default function Debug() {
   const authOnTimeout = useSettingsStore((s) => s.budsAuthOnTimeout);
@@ -93,6 +150,7 @@ export default function Debug() {
           onChange={(budsAuthOnTimeout) => update({ budsAuthOnTimeout })}
         />
       </Section>
+      <AiAncProbe />
       {adverts.length > 0 && (
         <>
           <SectionTitle>Buds adverts</SectionTitle>

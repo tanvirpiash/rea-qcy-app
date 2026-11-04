@@ -8,7 +8,7 @@ import {
   type Unsubscribe,
   type WireLog,
 } from "@/ble/types";
-import { fromHex, hex } from "@/lib/bytes";
+import { concat, fromHex, hex } from "@/lib/bytes";
 
 import { isAuthChallenge, isAuthMessage, runDeviceAuth } from "./auth";
 import {
@@ -20,6 +20,7 @@ import {
   EQ_DEFAULT_BASE_GAIN_DB,
   EQ_INDEX_CUSTOM,
   EQ_INDEX_CUSTOM_FIRST,
+  ID3_PUSH_SWITCH,
   KEY_EVENT,
   OP,
   PHONE_ACTION,
@@ -508,6 +509,10 @@ export class BudsClient {
       // The catch above also swallows a drop, which must not come out as ready.
       assertCurrent();
       this.setPhase("ready");
+      // Not awaited: a firmware that ignores it must not hold up the reads behind it.
+      this.setId3Push(false).catch((error: unknown) => {
+        this.note(`music info push off failed: ${String(error)}`);
+      });
       if (refresh) await this.refreshAll();
       assertCurrent();
       this.startPolling();
@@ -933,6 +938,14 @@ export class BudsClient {
     return answer;
   }
 
+  /**
+   * One read of any QCY id, for checking what the firmware answers to (debug screen). No resend:
+   * silence is an answer here. Rejects with BudsTimeoutError when nothing comes back.
+   */
+  probe(id: number): Promise<Uint8Array> {
+    return this.readQcy(id, { resends: 0 });
+  }
+
   /** For commands that drop the link: no resend, and silence is not an error. */
   private async sendFinal(payload: Uint8Array): Promise<FinalCommandResult> {
     try {
@@ -944,6 +957,13 @@ export class BudsClient {
       }
       throw error;
     }
+  }
+
+  /** Turns the buds' music info pushes on or off for this session. */
+  async setId3Push(on: boolean): Promise<void> {
+    const params = concat(ID3_PUSH_SWITCH, [on ? 1 : 0]);
+    const frame = await this.requireSession().request(OP.Function, params);
+    if (frame.status !== STATUS_OK) throw new BudsStatusError(OP.Function, frame.status ?? -1);
   }
 
   private async writeAdv(params: Uint8Array): Promise<void> {

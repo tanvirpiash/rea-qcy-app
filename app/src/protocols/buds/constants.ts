@@ -39,6 +39,8 @@ export const OP = {
   GetSysInfo: 0x07,
   SetSysInfo: 0x08,
   SysInfoUpdate: 0x09,
+  /** `FunctionCmd`: params `[function][cmd][extend...]`. */
+  Function: 0x0e,
   /** `Command.CMD_SEARCH_DEVICE`, a plain RCSP command, not inside 0xFF. */
   SearchDevice: 0x19,
   SetAdvInfo: 0xc0,
@@ -58,6 +60,14 @@ export const RING_WAY = { both: 0, left: 1, right: 2 } as const;
 export type RingWay = keyof typeof RING_WAY;
 export const RING_PLAYER_DEVICE = 1;
 export const RING_DEFAULT_SECONDS = 60;
+
+/**
+ * `AttrAndFunCode` FUNCTION_BT_CMD_ID3_DATA_PUSH_SWITCH under function 0 (BT), as built by
+ * `CommandBuilder.buildID3DataPushSwitch`. With music playing the buds otherwise push the track
+ * position (op 0x09, attr 8) about once a second, 2003 of them in the 2026-11-04 log, and nothing
+ * reads them. UNVERIFIED: the vendor app never sends it for 0x8072.
+ */
+export const ID3_PUSH_SWITCH = Uint8Array.of(0x00, 0x04);
 
 /** ADV attribute numbers (section 5.3). */
 export const ADV_ATTR = {

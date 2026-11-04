@@ -125,6 +125,23 @@ describe("connect", () => {
     expect(client.snapshot().gatt).toHaveLength(BUDS_GATT_TABLE.length);
   });
 
+  test("turns the music info pushes off once ready", async () => {
+    const { link } = await connected();
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    expect(link.framesFor(OP.Function).map((f) => hex(f.payload))).toEqual(["00 04 00"]);
+  });
+
+  test("a firmware that refuses the push switch still connects, and the log says so", async () => {
+    const { client, log } = await connected((frame) =>
+      frame.opcode === OP.Function
+        ? encodeResponse(frame.opcode, frame.sn!, 2)
+        : healthyDevice(frame),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    expect(client.snapshot().phase).toBe("ready");
+    expect(log.notes().some((n) => n.startsWith("music info push off failed"))).toBe(true);
+  });
+
   test("target info lands in the snapshot", async () => {
     const { client } = await connected();
     expect(client.snapshot().targetInfo).toMatchObject({ versionName: "V_2.0.5.0", vid: 0x05d6 });
@@ -417,6 +434,15 @@ describe("ANC and EQ end to end", () => {
     link.deliver(encodeCommand(0xff, 3, fromHex("17 03 03 01 04")));
     await new Promise((resolve) => setTimeout(resolve, 1));
     expect(events).toEqual([196868]);
+  });
+
+  test("probe reads any id once, and an id the firmware lacks rejects", async () => {
+    const { link, client } = await connected();
+    expect([...(await client.probe(QCY.EnvAdaptation))]).toEqual([2]);
+    const writes = link.qcyPayloads().length;
+    await expect(client.probe(0x54)).rejects.toBeDefined();
+    // No resend: one try is the whole question.
+    expect(link.qcyPayloads().length).toBe(writes + 1);
   });
 
   test("environmental adaptation", async () => {
