@@ -1,6 +1,6 @@
 /**
  * The only way to build. Bumps the patch version and versionCode in app.json, sets package.json to
- * the same version, runs a clean prebuild and Gradle, then copies the APK to
+ * the same version, runs a clean prebuild and Gradle, all on Bun, then copies the APK to
  * ../dist/qcy-app-v<version>.apk.
  *
  *   bun run build:apk   release
@@ -9,8 +9,16 @@
  * A failed build keeps the bumped version, since every attempt that produced nothing is harmless
  * and a skipped number is better than two different APKs sharing one.
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 const APP = join(import.meta.dir, "..");
@@ -46,7 +54,25 @@ export function signingProblem(path = SIGNING): string | null {
   return existsSync(keystore) ? null : `Keystore not found: ${keystore}`;
 }
 
-function run(command: string[], cwd: string): void {
+/**
+ * A `node` that runs Bun, first on the build's PATH, so the CLI's shebang and every `node` call
+ * Gradle and its plugins make (autolinking, codegen, the JS bundle) run on Bun. A script, not a
+ * symlink: Bun started under the name `node` drops the first argument after `-e`, which is where
+ * Gradle passes the project root, while plain `bun -e` gives Node's argv. `--version` answers with
+ * the Node version Bun implements, since Bun's own version would fail a Node version check.
+ */
+export function bunAsNode(dir = join(tmpdir(), "qcy-build-node"), bun = process.execPath): string {
+  mkdirSync(dir, { recursive: true });
+  const shim = join(dir, "node");
+  writeFileSync(
+    shim,
+    `#!/bin/sh\ncase "$1" in --version|-v) exec "${bun}" -p process.version ;; esac\nexec "${bun}" "$@"\n`,
+  );
+  chmodSync(shim, 0o755);
+  return dir;
+}
+
+function run(command: string[], cwd: string, node: string): void {
   const result = Bun.spawnSync(command, {
     cwd,
     stdout: "inherit",
@@ -56,7 +82,7 @@ function run(command: string[], cwd: string): void {
       JAVA_HOME: JDK,
       ANDROID_HOME: SDK,
       ANDROID_SDK_ROOT: SDK,
-      PATH: `${JDK}/bin:${process.env.PATH}`,
+      PATH: `${JDK}/bin:${node}:${process.env.PATH}`,
     },
   });
   if (result.exitCode !== 0) throw new Error(`Failed: ${command.join(" ")}`);
@@ -67,6 +93,7 @@ if (import.meta.main) {
   // Before the version bump, so a build that cannot sign changes nothing.
   const problem = dev ? null : signingProblem();
   if (problem) throw new Error(problem);
+  const node = bunAsNode();
 
   const config = JSON.parse(readFileSync(CONFIG, "utf8"));
   const version = bumpPatch(config.expo.version);
@@ -79,10 +106,14 @@ if (import.meta.main) {
   writeFileSync(PACKAGE, `${JSON.stringify(pkg, null, 2)}\n`);
   console.log(`Building v${version} (${config.expo.android.versionCode})`);
 
-  run(["bunx", "expo", "prebuild", "--platform", "android", "--clean", "--no-install"], APP);
+  run(
+    ["bunx", "--bun", "expo", "prebuild", "--platform", "android", "--clean", "--no-install"],
+    APP,
+    node,
+  );
   const variant = dev ? "debug" : "release";
   const task = dev ? "assembleDebug" : "assembleRelease";
-  run(["./gradlew", task, "--no-daemon", "--console=plain"], join(APP, "android"));
+  run(["./gradlew", task, "--no-daemon", "--console=plain"], join(APP, "android"), node);
 
   const output = join(APP, `android/app/build/outputs/apk/${variant}/app-${variant}.apk`);
   const dist = join(APP, "..", "dist");
