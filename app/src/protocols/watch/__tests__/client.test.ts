@@ -333,6 +333,16 @@ test("a message nothing asked for and nothing reads is logged as unhandled", asy
   ]);
 });
 
+test("fragment acks and face upload status are not unhandled", async () => {
+  const { link, client, log } = setup();
+  await client.connect();
+  // As in the 2026-11-04 log: a goal write's fragment ack, then an upload 'continue'.
+  link.notify("01 C2 AB AB 00");
+  link.notify("01 E3 AC 02 01 07");
+  await sleep(1);
+  expect(log.notes.some((n) => n.startsWith("unhandled message"))).toBe(false);
+});
+
 test("a reply to our own command is not unhandled", async () => {
   const { client, log } = setup();
   await client.connect();

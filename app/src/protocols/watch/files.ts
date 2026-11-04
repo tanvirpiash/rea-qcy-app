@@ -101,7 +101,8 @@ export interface UploadOptions {
 }
 
 const statusOf = (m: InboundMessage): number => m.packet[5] ?? 0;
-const isStatus = (m: InboundMessage) => m.head === FACE && m.flag === STATUS_FLAG;
+/** Upload status pushes (spec 5c.3). Only an upload in progress reads them. */
+export const isUploadStatus = (m: InboundMessage) => m.head === FACE && m.flag === STATUS_FLAG;
 
 /**
  * Upload engine, spec 5c.3. No per-section CRC. Flow control fails open: a missing "continue"
@@ -122,7 +123,7 @@ export async function uploadFile(session: WatchSession, options: UploadOptions):
     wakeSender = null;
   };
   const unsubscribe = session.subscribe((m) => {
-    if (!isStatus(m)) return;
+    if (!isUploadStatus(m)) return;
     const status = statusOf(m);
     if (status === UPLOAD_STATUS.continue) wake();
     if (status === UPLOAD_STATUS.rewind && m.packet.length >= 8) {

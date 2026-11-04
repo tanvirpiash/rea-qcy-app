@@ -53,7 +53,14 @@ import {
   WatchTimeoutError,
 } from "./errors";
 import { decodeDeviceEvents, type DeviceEvent, TypedEmitter, type WatchEventMap } from "./events";
-import { sendAckPaced, syncContacts, syncSmsReplies, UPLOAD_KIND, uploadFile } from "./files";
+import {
+  isUploadStatus,
+  sendAckPaced,
+  syncContacts,
+  syncSmsReplies,
+  UPLOAD_KIND,
+  uploadFile,
+} from "./files";
 import { checkFirmware, type FirmwareCheck, type FirmwareRelease } from "./firmware";
 import {
   computeSyncRange,
@@ -67,7 +74,16 @@ import {
   syncWorkouts,
   type WorkoutSyncResult,
 } from "./sync";
+import type { InboundMessage } from "./framing";
 import { hexPrefix, sleep, type WatchSession, WatchTransport } from "./transport";
+
+/**
+ * Traffic that has no decoder or waiter but is still understood: the watch's ack of each fragment
+ * of our own long writes (`01 C2 AB AB 00`, released the gate already) and the face upload status
+ * that the upload reads itself. All 163 'unhandled' lines in the 2026-11-04 log were these.
+ */
+const isExpected = (message: InboundMessage): boolean =>
+  (message.packet[2] === 0xab && message.packet[3] === 0xab) || isUploadStatus(message);
 
 export type WatchConnectionState =
   | "disconnected"
@@ -163,7 +179,7 @@ export class WatchClient {
       try {
         const events = decodeDeviceEvents(message);
         // Nothing asked for it and nothing reads it: a message this app does not know yet.
-        if (events.length === 0 && !answered) {
+        if (events.length === 0 && !answered && !isExpected(message)) {
           this.transport.logEvent(`unhandled message ${hexPrefix(message.packet)}`, message.packet);
         }
         for (const event of events) this.handleEvent(event);
