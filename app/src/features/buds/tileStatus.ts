@@ -9,14 +9,11 @@ import { matchSavedPreset, type EqSelection, type SavedEqPreset } from "./eqMath
 import type { BudsPanelView } from "./panelView";
 import { cleanKeyFunctionName, cleanOptionLabel } from "./text";
 
-/**
- * Device is always on: its info, pairing help and Remove from this app do not come from the panel.
- * `modes` is the Modes page's list, which can hold in-ear detection the panel does not name.
- */
-export const visibleTiles = (view: BudsPanelView, modes: readonly PanelSwitchItem[]) => ({
+/** Device is always on: its info, pairing help and Remove from this app do not come from the panel. */
+export const visibleTiles = (view: BudsPanelView) => ({
   sound: view.eq !== null || view.balance !== null || view.beepVolume !== null,
   touch: view.keys !== null,
-  modes: modes.length > 0,
+  modes: view.switches.length > 0,
   find: view.find !== null,
   power: view.timingPowerOff !== null || view.disconnectPowerOff !== null,
   device: true,

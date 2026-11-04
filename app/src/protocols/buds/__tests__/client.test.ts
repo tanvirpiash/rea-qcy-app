@@ -498,14 +498,6 @@ describe("commands", () => {
     expect(await client.readInEar()).toBe(true);
   });
 
-  test("in-ear read refuses a value that is neither on nor off", async () => {
-    const { client } = await connected((frame) =>
-      frame.opcode === OP.GetAdvInfo ? ok(frame, [0x02, 0x08, 0x00]) : healthyDevice(frame),
-    );
-    await expect(client.readInEar()).rejects.toThrow("No in-ear attribute");
-    expect(client.snapshot().inEar).toBeNull();
-  });
-
   test("ADV set result is checked", async () => {
     const { client } = await connected((frame) =>
       frame.opcode === OP.SetAdvInfo && frame.payload[1] === 8
@@ -874,75 +866,5 @@ describe("find device", () => {
     expect(log.entries.some((e) => e.note === "target attr 19 absent, find device unknown")).toBe(
       true,
     );
-  });
-});
-
-describe("ADV info", () => {
-  const withAdv = (reply: number[] | null) => (frame: RcspFrame) =>
-    frame.opcode === OP.GetAdvInfo ? (reply ? ok(frame, reply) : null) : healthyDevice(frame);
-
-  test("refresh ends with one read of every ADV attribute", async () => {
-    const { link, client } = setup();
-    await client.connect();
-    const reads = link.framesFor(OP.GetAdvInfo);
-    expect(reads.map((frame) => hex(frame.payload))).toEqual(["FF FF FF FF"]);
-    expect(link.frames.at(-1)!.opcode).toBe(OP.GetAdvInfo);
-    expect(client.snapshot().inEar).toBeNull();
-  });
-
-  test("a valid attr 8 proves in-ear detection, and the log names the attributes", async () => {
-    const { client, log } = setup(withAdv([0x03, 0x00, 0x32, 0x3c, 0x02, 0x08, 0x02]));
-    const seen: (boolean | null)[] = [];
-    client.on("inEar", (value) => seen.push(value));
-    await client.connect();
-    expect(client.snapshot().inEar).toBe(false);
-    expect(seen).toEqual([false]);
-    expect(log.notes()).toContain("adv info attrs 0, 8, in-ear off");
-  });
-
-  test("silence hides it again, once, without resends", async () => {
-    let answer: number[] | null = [0x02, 0x08, 0x01];
-    const { link, client, log } = setup((frame) => withAdv(answer)(frame));
-    await client.connect();
-    expect(client.snapshot().inEar).toBe(true);
-    answer = null;
-    link.frames.length = 0;
-    await client.refreshAll();
-    expect(link.framesFor(OP.GetAdvInfo)).toHaveLength(1);
-    expect(client.snapshot().inEar).toBeNull();
-    expect(log.notes().some((note) => note.startsWith("adv info read failed"))).toBe(true);
-  });
-
-  test("a reply without attr 8 hides it", async () => {
-    let answer = [0x02, 0x08, 0x01];
-    const { client } = setup((frame) => withAdv(answer)(frame));
-    await client.connect();
-    answer = [0x03, 0x00, 0x32, 0x3c];
-    await client.refreshAll();
-    expect(client.snapshot().inEar).toBeNull();
-  });
-
-  test("the buds' sync request (op 0xC4 value 4) reads ADV info again", async () => {
-    let answer = [0x02, 0x08, 0x01];
-    const { link, client } = await connected((frame) => withAdv(answer)(frame));
-    answer = [0x02, 0x08, 0x02];
-    link.frames.length = 0;
-    link.deliver(encodeCommand(OP.AdvDeviceRequest, 1, [4]));
-    link.deliver(encodeCommand(OP.AdvDeviceRequest, 2, [4]));
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(link.framesFor(OP.GetAdvInfo).map((frame) => hex(frame.payload))).toEqual([
-      "FF FF FF FF",
-    ]);
-    expect(client.snapshot().inEar).toBe(false);
-  });
-
-  test("a failed sync read keeps the last value", async () => {
-    let answer: number[] | null = [0x02, 0x08, 0x01];
-    const { link, client } = setup((frame) => withAdv(answer)(frame));
-    await client.connect();
-    answer = null;
-    link.deliver(encodeCommand(OP.AdvDeviceRequest, 1, [4]));
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(client.snapshot().inEar).toBe(true);
   });
 });

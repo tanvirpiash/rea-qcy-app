@@ -4,7 +4,7 @@ import type { PanelSwitchItem } from "@/protocols/buds/panel";
 import { parsePanel } from "@/protocols/buds/panel";
 import captured from "../../../../../docs/re/captured/panel-32882.json";
 
-import { buildPanelView, IN_EAR_SWITCH, modeSwitches } from "../panelView";
+import { buildPanelView } from "../panelView";
 import {
   eqStatus,
   firmwareStatus,
@@ -21,7 +21,7 @@ const switches = view.switches as PanelSwitchItem[];
 
 describe("which tiles show", () => {
   test("the real panel fills all six", () => {
-    expect(visibleTiles(view, switches)).toEqual({
+    expect(visibleTiles(view)).toEqual({
       sound: true,
       touch: true,
       modes: true,
@@ -32,7 +32,7 @@ describe("which tiles show", () => {
   });
 
   test("an empty panel leaves only Device, which holds Remove from this app", () => {
-    expect(visibleTiles(buildPanelView(parsePanel({ layouts: [] })), [])).toEqual({
+    expect(visibleTiles(buildPanelView(parsePanel({ layouts: [] })))).toEqual({
       sound: false,
       touch: false,
       modes: false,
@@ -43,16 +43,13 @@ describe("which tiles show", () => {
   });
 
   test("one row is enough to keep a tile", () => {
-    expect(visibleTiles({ ...view, eq: null, balance: null }, switches).sound).toBe(true);
-    expect(visibleTiles({ ...view, timingPowerOff: null }, switches).power).toBe(true);
+    expect(visibleTiles({ ...view, eq: null, balance: null }).sound).toBe(true);
+    expect(visibleTiles({ ...view, timingPowerOff: null }).power).toBe(true);
   });
 
-  test("Modes follows its own list, in-ear detection included", () => {
-    const none = { ...view, switches: [] };
-    expect(visibleTiles(view, modeSwitches(view, null)).modes).toBe(true);
-    expect(visibleTiles(none, modeSwitches(none, null)).modes).toBe(false);
-    expect(visibleTiles(none, modeSwitches(none, false)).modes).toBe(true);
-    expect(modeSwitches(none, false)).toEqual([IN_EAR_SWITCH]);
+  test("Modes follows the switches alone", () => {
+    expect(visibleTiles(view).modes).toBe(true);
+    expect(visibleTiles({ ...view, switches: [] }).modes).toBe(false);
   });
 });
 

@@ -12,6 +12,7 @@ import { concat, fromHex, hex } from "@/lib/bytes";
 
 import { isAuthChallenge, isAuthMessage, runDeviceAuth } from "./auth";
 import {
+  ADV_ATTR,
   BUDS_NOTIFY_UUID,
   BUDS_SERVICE_UUID,
   BUDS_WRITE_UUID,
@@ -62,13 +63,12 @@ import {
   type FirmwareLookupRequest,
 } from "./firmware";
 import {
-  ADV_READ_ALL_MASK,
   ADV_REQUEST,
   IN_EAR_READ_MASK,
   advReadParams,
   inEarParams,
-  parseAdvInfo,
   parseAdvNotify,
+  parseLtvs,
   parseSearchDeviceNotice,
   parseSysInfoUpdate,
   parseTargetInfo,
@@ -76,7 +76,6 @@ import {
   searchDeviceStopParams,
   targetInfoParams,
   timeParams,
-  type AdvInfo,
   type AdvNotify,
   type SearchDeviceNotice,
   type SysInfoUpdate,
@@ -220,7 +219,7 @@ export interface BudsEvents {
   toneVolume: number;
   powerManager: PowerManagerState;
   standby: StandbyState;
-  inEar: boolean | null;
+  inEar: boolean;
   pairedPhones: PairedPhoneList;
   phoneStatus: PhoneStatus;
   /** The device reported a find-device change itself, the stop path. */
@@ -249,10 +248,6 @@ export interface BudsSnapshot {
   toneVolume: number | null;
   powerManager: PowerManagerState | null;
   standby: StandbyState | null;
-  /**
-   * In-ear detection. Null until an ADV read on this connection returned attr 8 as 1 or 2, so a
-   * switch for it only appears on firmware that proved it has the setting.
-   */
   inEar: boolean | null;
   pairedPhones: PairedPhoneList | null;
   /** Last device-sent find-device report. */
@@ -380,8 +375,6 @@ export class BudsClient {
   /** Bumped by teardown: a connect still running sees it and stops at its next step. */
   private connectRun = 0;
   private silentPolls = 0;
-  /** The ADV re-read the buds asked for, while it runs. */
-  private advSync: Promise<unknown> | null = null;
   /** Silent and off the link for good: the link object now belongs to the next client. */
   private disposed = false;
 
@@ -767,11 +760,6 @@ export class BudsClient {
           this.sendDeviceTime().catch((error: unknown) => {
             this.note(`time sync failed: ${String(error)}`);
           });
-        } else if (
-          operation === ADV_REQUEST.rereadAdv ||
-          operation === ADV_REQUEST.syncDeviceInfo
-        ) {
-          this.syncAdvInfo();
         }
         break;
       }
@@ -1009,61 +997,6 @@ export class BudsClient {
       await this.sleep(this.timing.readGapMs);
     }
     if (this.panelValue.balance) await read(QCY.Balance);
-    await this.sleep(this.timing.groupGapMs);
-    await this.refreshAdvInfo();
-  }
-
-  /**
-   * The connect-time ADV read decides whether in-ear detection exists on this connection: a valid
-   * attr 8 shows it, anything else (no answer, a refusal, no attr 8) hides it again.
-   */
-  private async refreshAdvInfo(): Promise<void> {
-    try {
-      const info = await this.readAdvInfo();
-      if (info.inEar === null) this.setInEarState(null);
-    } catch (error) {
-      if (error instanceof BudsDisconnectedError) throw error;
-      if (!(error instanceof BudsError)) throw error;
-      this.note(`adv info read failed: ${error.message}`);
-      this.setInEarState(null);
-    }
-  }
-
-  /** The buds asked for a re-read (op 0xC4). One at a time: they ask in bursts. */
-  private syncAdvInfo(): void {
-    if (this.state.phase !== "ready" || this.advSync) return;
-    this.advSync = this.readAdvInfo()
-      .catch((error: unknown) => {
-        this.note(`adv info sync failed: ${String(error)}`);
-      })
-      .finally(() => {
-        this.advSync = null;
-      });
-  }
-
-  /**
-   * Op 0xC1 with every attribute. Only in-ear is used; the note names what else the firmware has,
-   * and the bytes are in the wire log. No resends: a firmware without the ADV read stays silent.
-   */
-  async readAdvInfo(): Promise<AdvInfo> {
-    const frame = await this.requireSession().request(
-      OP.GetAdvInfo,
-      advReadParams(ADV_READ_ALL_MASK),
-      { resends: 0 },
-    );
-    if (frame.status !== STATUS_OK) throw new BudsStatusError(OP.GetAdvInfo, frame.status ?? -1);
-    const info = parseAdvInfo(frame.payload);
-    const attrs = info.attrs.map((ltv) => ltv.attr).join(", ") || "none";
-    const inEar = info.inEar === null ? "unknown" : info.inEar ? "on" : "off";
-    this.note(`adv info attrs ${attrs}, in-ear ${inEar}`);
-    if (info.inEar !== null) this.setInEarState(info.inEar);
-    return info;
-  }
-
-  private setInEarState(value: boolean | null): void {
-    if (this.state.inEar === value) return;
-    this.state.inEar = value;
-    this.emit("inEar", value);
   }
 
   private startPolling(): void {
@@ -1398,17 +1331,17 @@ export class BudsClient {
     }
   }
 
-  /** In-ear only, the read-back after a set. A value other than 1 or 2 is an error, not off. */
   async readInEar(): Promise<boolean> {
     const frame = await this.requireSession().request(
       OP.GetAdvInfo,
       advReadParams(IN_EAR_READ_MASK),
     );
     if (frame.status !== STATUS_OK) throw new BudsStatusError(OP.GetAdvInfo, frame.status ?? -1);
-    const { inEar } = parseAdvInfo(frame.payload);
-    if (inEar === null) throw new BudsProtocolError("No in-ear attribute");
-    this.setInEarState(inEar);
-    return inEar;
+    const attr = parseLtvs(frame.payload).find((ltv) => ltv.attr === ADV_ATTR.InEar);
+    if (!attr || attr.value.length === 0) throw new BudsProtocolError("No in-ear attribute");
+    this.state.inEar = attr.value[0] === 1;
+    this.emit("inEar", this.state.inEar);
+    return this.state.inEar;
   }
 
   /**
@@ -1417,7 +1350,8 @@ export class BudsClient {
    */
   async setInEar(on: boolean): Promise<void> {
     await this.writeAdv(inEarParams(on));
-    this.setInEarState(on);
+    this.state.inEar = on;
+    this.emit("inEar", on);
   }
 
   async readPairedPhones(): Promise<PairedPhoneList> {

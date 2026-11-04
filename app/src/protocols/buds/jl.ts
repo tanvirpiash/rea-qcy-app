@@ -229,23 +229,6 @@ export function advReadParams(mask: number): Uint8Array {
 
 export const IN_EAR_READ_MASK = 1 << ADV_ATTR.InEar;
 
-/** Every attribute, as the vendor's legacy path reads it (`JLDeviceImpl` mask -1). */
-export const ADV_READ_ALL_MASK = 0xffffffff;
-
-export interface AdvInfo {
-  attrs: Ltv[];
-  /** Null unless attr 8 holds 1 (on) or 2 (off): anything else proves nothing. */
-  inEar: boolean | null;
-}
-
-/** Reply of op 0xC1: LTVs straight after the status and sn. */
-export function parseAdvInfo(payload: Uint8Array): AdvInfo {
-  const attrs = parseLtvs(payload);
-  const first = attrs.find((ltv) => ltv.attr === ADV_ATTR.InEar)?.value[0];
-  const inEar = first === 1 || first === 2 ? first === 1 : null;
-  return { attrs, inEar };
-}
-
 /** Params of op 0x07, legacy EQ read. */
 export function legacyEqReadParams(): Uint8Array {
   return Uint8Array.of(0xff, 0x00, 0x00, 0x00, 0x10);
@@ -330,15 +313,11 @@ export function parseAdvNotify(payload: Uint8Array): AdvNotify | null {
   };
 }
 
-/**
- * Op 0xC4 values. 4 is `RcspConstant.ADV_REQUEST_OP_SYNC_DEVICE_INFO`: firmware 2.0.5 sent it 64
- * times across three logs, often beside battery pushes. The vendor ignores it.
- */
+/** Op 0xC4 values. */
 export const ADV_REQUEST = {
   rereadAdv: 0,
   needsReboot: 1,
   syncTime: 2,
-  syncDeviceInfo: 4,
 } as const;
 
 /**
