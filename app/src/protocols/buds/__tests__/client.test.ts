@@ -436,15 +436,6 @@ describe("ANC and EQ end to end", () => {
     expect(events).toEqual([196868]);
   });
 
-  test("probe reads any id once, and an id the firmware lacks rejects", async () => {
-    const { link, client } = await connected();
-    expect([...(await client.probe(QCY.EnvAdaptation))]).toEqual([2]);
-    const writes = link.qcyPayloads().length;
-    await expect(client.probe(0x54)).rejects.toBeDefined();
-    // No resend: one try is the whole question.
-    expect(link.qcyPayloads().length).toBe(writes + 1);
-  });
-
   test("environmental adaptation", async () => {
     const { link, client } = await connected();
     await client.setEnvAdaptation(true);

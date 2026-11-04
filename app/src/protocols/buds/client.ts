@@ -938,14 +938,6 @@ export class BudsClient {
     return answer;
   }
 
-  /**
-   * One read of any QCY id, for checking what the firmware answers to (debug screen). No resend:
-   * silence is an answer here. Rejects with BudsTimeoutError when nothing comes back.
-   */
-  probe(id: number): Promise<Uint8Array> {
-    return this.readQcy(id, { resends: 0 });
-  }
-
   /** For commands that drop the link: no resend, and silence is not an error. */
   private async sendFinal(payload: Uint8Array): Promise<FinalCommandResult> {
     try {
