@@ -2,6 +2,7 @@
 
 import { type WeekStart, weekOrder } from "../../health/calendar";
 import { type Alarm, WEEK_CYCLE } from "../../protocols/watch/commands/alarms";
+import type { DateFormat } from "../../store/settingsModel";
 
 export type CallMode = "off" | "reminder" | "bluetooth";
 
@@ -82,3 +83,40 @@ export function lastSyncText(at: number | null, now: number): string {
 
 /** Keeps the digits and a leading +. */
 export const cleanPhone = (phone: string): string => phone.replace(/[^\d+]/g, "");
+
+/** A measuring interval: "10 min", "1 hour", "4 hours". */
+export function intervalText(minutes: number): string {
+  if (minutes < 60 || minutes % 60 !== 0) return `${minutes} min`;
+  return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
+}
+
+/** The offered choices, plus the watch's own value when it reported something else. */
+export const intervalOptions = (offered: readonly number[], current: number): number[] =>
+  [...new Set([...offered, current])].filter((m) => m > 0).sort((a, b) => a - b);
+
+const DATE_FORMAT_NAMES: Record<DateFormat, string> = {
+  yyyyMmDd: "Year first",
+  ddMmYyyy: "Day first",
+  mmDdYyyy: "Month first",
+  mmDdE: "Month, day and weekday",
+};
+
+/** The date as the watch writes it in `format`, such as `04-11-2026`. */
+export function dateFormatExample(format: DateFormat, date: Date): string {
+  const y = String(date.getFullYear());
+  const m = pad2(date.getMonth() + 1);
+  const d = pad2(date.getDate());
+  switch (format) {
+    case "yyyyMmDd":
+      return `${y}-${m}-${d}`;
+    case "ddMmYyyy":
+      return `${d}-${m}-${y}`;
+    case "mmDdYyyy":
+      return `${m}-${d}-${y}`;
+    case "mmDdE":
+      return `${m}-${d} ${DAYS[date.getDay()]!.name}`;
+  }
+}
+
+export const dateFormatLabel = (format: DateFormat, date: Date): string =>
+  `${DATE_FORMAT_NAMES[format]} (${dateFormatExample(format, date)})`;

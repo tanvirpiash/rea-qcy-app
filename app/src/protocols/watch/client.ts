@@ -722,7 +722,7 @@ export class WatchClient {
   getTimeClock() {
     return this.call(settings.getTimeClock());
   }
-  setTimeDisplay(timeFormat: number, dateFormat = settings.DATE_FORMAT.yyyyMmDd) {
+  setTimeDisplay(timeFormat: number, dateFormat: number = settings.DATE_FORMAT.yyyyMmDd) {
     return this.call(settings.setTimeDisplay(timeFormat, dateFormat));
   }
   getBatteryInfo() {

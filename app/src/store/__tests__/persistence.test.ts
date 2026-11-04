@@ -128,6 +128,31 @@ describe("sanitizeSettings", () => {
     expect(sanitizeSettings("x")).toEqual({});
   });
 
+  test("watch choices keep only what the watch can take", () => {
+    expect(
+      sanitizeSettings({
+        dateFormat: "ddMmYyyy",
+        oxygenLowLimit: 85,
+        sedentaryDays: 62,
+        disconnectRemind: null,
+      }),
+    ).toEqual({
+      dateFormat: "ddMmYyyy",
+      oxygenLowLimit: 85,
+      sedentaryDays: 62,
+      disconnectRemind: null,
+    });
+    expect(
+      sanitizeSettings({
+        dateFormat: "iso",
+        oxygenLowLimit: 70,
+        sedentaryDays: 0,
+        disconnectRemind: "yes",
+      }),
+    ).toEqual({});
+    expect(sanitizeSettings({ sedentaryDays: 128 })).toEqual({});
+  });
+
   test("defaults survive their own check", () => {
     expect(sanitizeSettings(DEFAULT_SETTINGS)).toEqual(DEFAULT_SETTINGS);
     expect(TODAY_CARDS.length).toBeGreaterThan(0);

@@ -17,11 +17,13 @@ import {
   TIME_FORMAT,
   type ActivityRemind,
   type DoNotDisturb,
+  type RemindConfig,
+  S7_CAPABILITIES,
   type WatchClient,
   WatchTimeoutError,
 } from "../protocols/watch";
 import { toWatchProfile, type UserProfileState } from "../store/profileModel";
-import type { AppSettings } from "../store/settingsModel";
+import { type AppSettings, isWeekDays } from "../store/settingsModel";
 
 export interface DesiredInputs {
   settings: AppSettings;
@@ -41,13 +43,27 @@ const item = <T>(config: ConfigItem<T>): ConfigItem<unknown> => config as Config
 
 const split = (minute: number) => ({ hour: Math.floor(minute / 60), minute: minute % 60 });
 
-/** One week-cycle value for the sedentary reminder: every day. */
-const EVERY_DAY = 127;
-
 const ALL_DAY_END = 1439;
 
 /** A watch that has never stored a limit reports 0. */
 const plausibleHeartRate = (limit: number) => limit >= 30 && limit <= 240;
+
+const fromHeartRateRemind = (
+  switchKey: "alertHighHeartRate" | "alertLowHeartRate",
+  limitKey: "maxHeart" | "minHeart",
+  r: RemindConfig,
+): Partial<AppSettings> => ({
+  [switchKey]: r.enable,
+  ...(plausibleHeartRate(r.limit) ? { [limitKey]: r.limit } : {}),
+});
+
+/** Only the documented thresholds are adopted: anything else is a watch that never stored one. */
+const fromOxygenRemind = (r: RemindConfig): Partial<AppSettings> => ({
+  oxygenLowAlert: r.enable,
+  ...((S7_CAPABILITIES.oxygenAlertPercents as readonly number[]).includes(r.limit)
+    ? { oxygenLowLimit: r.limit }
+    : {}),
+});
 
 const positive = <K extends keyof AppSettings>(key: K, value: number): Partial<AppSettings> =>
   value > 0 ? ({ [key]: value } as Partial<AppSettings>) : {};
@@ -58,17 +74,26 @@ function fromActivityRemind(r: ActivityRemind): Partial<AppSettings> {
   return {
     sedentaryOpen: r.enable,
     ...positive("sedentaryDuration", r.intervalMinutes),
+    ...(isWeekDays(r.cycle) ? { sedentaryDays: r.cycle } : {}),
     // 00:00 to 00:00 is the empty reply of a watch with no schedule.
     ...(start === 0 && end === 0 ? {} : { sedentaryStartMinute: start, sedentaryEndMinute: end }),
   };
 }
 
+/**
+ * All day is the watch's own Do not disturb toggle as well as ours. While it is on, a window of
+ * the whole day or of nothing is not a schedule, so the saved one is kept for when it ends.
+ */
 function fromDoNotDisturb(d: DoNotDisturb): Partial<AppSettings> {
-  if (d.allDay) return { disturbOpen: true, disturbStartMinute: 0, disturbEndMinute: ALL_DAY_END };
+  const start = d.fromHour * 60 + d.fromMinute;
+  const end = d.toHour * 60 + d.toMinute;
+  const noSchedule = start === 0 && (end === 0 || end === ALL_DAY_END);
+  if (d.allDay && noSchedule) return { disturbAllDay: true };
   return {
+    disturbAllDay: d.allDay,
     disturbOpen: d.timing,
-    disturbStartMinute: d.fromHour * 60 + d.fromMinute,
-    disturbEndMinute: d.toHour * 60 + d.toMinute,
+    disturbStartMinute: start,
+    disturbEndMinute: end,
   };
 }
 
@@ -104,8 +129,11 @@ export const WATCH_CONFIG: ConfigItem<unknown>[] = [
   }),
   item({
     name: "timeFormat",
-    value: ({ settings: s }) => (s.clock24h ? TIME_FORMAT.hour24 : TIME_FORMAT.hour12),
-    apply: (c, v) => c.setTimeDisplay(v, DATE_FORMAT.yyyyMmDd),
+    value: ({ settings: s }) => ({
+      time: s.clock24h ? TIME_FORMAT.hour24 : TIME_FORMAT.hour12,
+      date: DATE_FORMAT[s.dateFormat],
+    }),
+    apply: (c, v) => c.setTimeDisplay(v.time, v.date),
   }),
   item({
     name: "continuousHeartRate",
@@ -114,21 +142,28 @@ export const WATCH_CONFIG: ConfigItem<unknown>[] = [
     read: async (c) => ({ autoRateCheck: await c.queryContinuousHeartRate() }),
   }),
   item({
-    name: "heartRateAlerts",
-    value: ({ settings: s }) => ({ enable: s.alertHeartRateOn, max: s.maxHeart, min: s.minHeart }),
+    name: "heartRateInterval",
+    // The command also carries the auto switch, so it only goes out while that is on. Unverified
+    // on S7: the vendor hides the setting, and only a read-back proves the watch kept it.
+    value: ({ settings: s }) => ({ on: s.autoRateCheck, interval: s.heartRateInterval }),
     apply: async (c, v) => {
-      await c.setHighestRemind({ enable: v.enable, limit: v.max });
-      await c.setLowestRemind({ enable: v.enable, limit: v.min });
+      if (v.on) await c.setHeartRateInterval(true, v.interval);
     },
-    read: async (c) => {
-      const high = await c.queryHighestRemind();
-      const low = await c.queryLowestRemind();
-      return {
-        alertHeartRateOn: high.enable || low.enable,
-        ...(plausibleHeartRate(high.limit) ? { maxHeart: high.limit } : {}),
-        ...(plausibleHeartRate(low.limit) ? { minHeart: low.limit } : {}),
-      };
-    },
+    read: async (c) => positive("heartRateInterval", await c.queryHeartRateInterval()),
+  }),
+  item({
+    name: "highHeartRateAlert",
+    value: ({ settings: s }) => ({ enable: s.alertHighHeartRate, limit: s.maxHeart }),
+    apply: (c, v) => c.setHighestRemind(v),
+    read: async (c) =>
+      fromHeartRateRemind("alertHighHeartRate", "maxHeart", await c.queryHighestRemind()),
+  }),
+  item({
+    name: "lowHeartRateAlert",
+    value: ({ settings: s }) => ({ enable: s.alertLowHeartRate, limit: s.minHeart }),
+    apply: (c, v) => c.setLowestRemind(v),
+    read: async (c) =>
+      fromHeartRateRemind("alertLowHeartRate", "minHeart", await c.queryLowestRemind()),
   }),
   item({
     name: "oxygen",
@@ -141,6 +176,13 @@ export const WATCH_CONFIG: ConfigItem<unknown>[] = [
       oxygenOpen: await c.queryContinuousBloodOxygen(),
       ...positive("oxygenInterval", await c.queryAutoOxygenInterval()),
     }),
+  }),
+  item({
+    name: "oxygenLowAlert",
+    // Unverified on S7: no vendor app sends it, and whether 0 turns it off is untested.
+    value: ({ settings: s }) => ({ enable: s.oxygenLowAlert, limit: s.oxygenLowLimit }),
+    apply: (c, v) => c.setBloodOxygenLowestRemind(v),
+    read: async (c) => fromOxygenRemind(await c.queryBloodOxygenLowestRemind()),
   }),
   item({
     name: "stress",
@@ -163,7 +205,7 @@ export const WATCH_CONFIG: ConfigItem<unknown>[] = [
         fromMinute: from.minute,
         toHour: to.hour,
         toMinute: to.minute,
-        cycle: EVERY_DAY,
+        cycle: s.sedentaryDays,
       };
     },
     apply: (c, v) => c.setActivityRemind(v),
@@ -175,7 +217,7 @@ export const WATCH_CONFIG: ConfigItem<unknown>[] = [
       const from = split(s.disturbStartMinute);
       const to = split(s.disturbEndMinute);
       return {
-        allDay: false,
+        allDay: s.disturbAllDay,
         timing: s.disturbOpen,
         fromHour: from.hour,
         fromMinute: from.minute,
@@ -207,6 +249,14 @@ export const WATCH_CONFIG: ConfigItem<unknown>[] = [
     name: "findPhone",
     value: ({ settings: s }) => s.findPhoneSwitch,
     apply: (c, v) => c.sendFindPhoneSwitchStatus(v),
+  }),
+  item({
+    name: "disconnectRemind",
+    // No read exists, so null (never chosen) sends nothing. Unverified on S7: the vendor stubs it.
+    value: ({ settings: s }) => s.disconnectRemind,
+    apply: async (c, v) => {
+      if (v !== null) await c.setDisconnectRemind(v);
+    },
   }),
   item({
     name: "smsQuickReply",
@@ -324,12 +374,14 @@ export function subscribeWatchSettings(
   client.on("screenAutoLight", ({ on }) => adopt({ handBrightScreen: on }));
   client.on("deviceScreenOnDuration", ({ seconds }) => adopt(positive("offScreenTime", seconds)));
   client.on("continuousHeartRate", ({ enable }) => adopt({ autoRateCheck: enable }));
-  client.on("heartRateHighestRemind", ({ enable, limit }) =>
-    adopt({ alertHeartRateOn: enable, ...(plausibleHeartRate(limit) ? { maxHeart: limit } : {}) }),
+  client.on("heartRateInterval", ({ minutes }) => adopt(positive("heartRateInterval", minutes)));
+  client.on("heartRateHighestRemind", (r) =>
+    adopt(fromHeartRateRemind("alertHighHeartRate", "maxHeart", r)),
   );
-  client.on("heartRateLowestRemind", ({ enable, limit }) =>
-    adopt({ alertHeartRateOn: enable, ...(plausibleHeartRate(limit) ? { minHeart: limit } : {}) }),
+  client.on("heartRateLowestRemind", (r) =>
+    adopt(fromHeartRateRemind("alertLowHeartRate", "minHeart", r)),
   );
+  client.on("bloodOxygenLowestRemind", (r) => adopt(fromOxygenRemind(r)));
   client.on("continuousBloodOxygen", ({ enable }) => adopt({ oxygenOpen: enable }));
   client.on("oxygenInterval", ({ minutes }) => adopt(positive("oxygenInterval", minutes)));
   client.on("autoStressSwitch", ({ enable }) => adopt({ moodPressureOpen: enable }));

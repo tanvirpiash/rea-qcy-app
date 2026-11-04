@@ -51,7 +51,7 @@ import { PRODUCTS } from "../../../data/products";
 import { haptic } from "../../../lib/haptics";
 import { useNow } from "../../../lib/useNow";
 import { withBusy } from "../../../lib/withBusy";
-import { useDeviceStore, useWatchStore } from "../../../store";
+import { useDeviceStore, useSettingsStore, useWatchStore } from "../../../store";
 import { radius, space, useTheme } from "../../../theme";
 import { markRinging, markStopped, useFindWatch } from "../findWatch";
 import { lastSyncText } from "../format";
@@ -239,6 +239,7 @@ export function ControlCentre() {
   const version = useWatchStore((s) => s.firmwareVersion) || (bound?.firmwareVersion ?? "");
   const { data: firmware } = useWatchFirmware(version, PRODUCTS.watch.title);
   const alarms = useAlarms();
+  const disturbAllDay = useSettingsStore((s) => s.disturbAllDay);
   const contacts = useContacts("favorite");
   const [refreshing, setRefreshing] = useState(false);
   const refreshColors = useRefreshColors();
@@ -324,7 +325,7 @@ export function ControlCentre() {
         <Tile
           icon={SlidersHorizontal}
           title="Display and controls"
-          subtitle="Screen, DND, language"
+          subtitle={disturbAllDay ? "Do not disturb is on" : "Screen, DND, reminders"}
           onPress={() => router.push("/watch/display")}
         />
         <FindWatch />

@@ -76,6 +76,13 @@ export const S7_CAPABILITIES = {
   screenOnSeconds: [5, 10, 15],
   sedentaryIntervalMinutes: [60],
   stressIntervalMinutes: [10, 30, 60, 120, 180, 240, 360, 480],
+  /**
+   * Automatic SpO2, stress and heart-rate intervals the app offers. The set commands carry one byte,
+   * so the vendor's longer stress choices cannot be sent; the watch itself reports 10.
+   */
+  measureIntervalMinutes: [10, 30, 60, 120, 180, 240],
+  /** Low SpO2 alert thresholds the SDK documents (spec 6a.8). */
+  oxygenAlertPercents: [75, 80, 85, 90],
   /** Sports with a GPS track on the app side. */
   gpsSports: [1, 2, 8, 35, 36],
   /** Sports the SDK fetches a GPS track for during sync. */

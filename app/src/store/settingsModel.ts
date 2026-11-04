@@ -1,4 +1,5 @@
 import { PRODUCTS } from "../data/products";
+import { S7_CAPABILITIES } from "../protocols/watch/capabilities";
 import { DEFAULT_WEEK_START, WEEK_STARTS, type WeekStart } from "../health/calendar";
 
 const d = PRODUCTS.watch;
@@ -16,6 +17,10 @@ export const TODAY_CARDS = [
 ] as const;
 
 export type TodayCard = (typeof TODAY_CARDS)[number];
+
+/** How the watch writes dates. The names are the watch's `DATE_FORMAT` keys. */
+export const DATE_FORMATS = ["yyyyMmDd", "ddMmYyyy", "mmDdYyyy", "mmDdE"] as const;
+export type DateFormat = (typeof DATE_FORMATS)[number];
 
 /** A place picked in the city search. The only location the app ever knows. */
 export interface WeatherPlace {
@@ -46,14 +51,22 @@ export interface AppSettings {
 
   units: "metric" | "imperial";
   clock24h: boolean;
+  dateFormat: DateFormat;
   fahrenheit: boolean;
 
   autoRateCheck: boolean;
-  alertHeartRateOn: boolean;
+  /** Minutes between automatic heart-rate readings. */
+  heartRateInterval: number;
+  /** The high and low alerts are separate on the watch: a low alert alone suits the night. */
+  alertHighHeartRate: boolean;
+  alertLowHeartRate: boolean;
   maxHeart: number;
   minHeart: number;
   oxygenOpen: boolean;
   oxygenInterval: number;
+  oxygenLowAlert: boolean;
+  /** Percent, one of `S7_CAPABILITIES.oxygenAlertPercents`. */
+  oxygenLowLimit: number;
   oxygenStartMinute: number;
   oxygenEndMinute: number;
   moodPressureOpen: boolean;
@@ -65,7 +78,11 @@ export interface AppSettings {
   sedentaryDuration: number;
   sedentaryStartMinute: number;
   sedentaryEndMinute: number;
+  /** Week bits as the watch stores them (Sun 0x01 .. Sat 0x40). Never 0. */
+  sedentaryDays: number;
 
+  /** Do not disturb now, until turned off. Overrides the schedule, which is kept for after. */
+  disturbAllDay: boolean;
   disturbOpen: boolean;
   disturbStartMinute: number;
   disturbEndMinute: number;
@@ -73,6 +90,11 @@ export interface AppSettings {
   handBrightScreen: boolean;
   offScreenTime: number;
   findPhoneSwitch: boolean;
+  /**
+   * The watch alerts when it loses the phone. Null until chosen: the watch cannot report it and
+   * the vendor never sends it, so nothing goes out before the owner decides.
+   */
+  disconnectRemind: boolean | null;
   /** Classic address for Bluetooth calls, from the watch. Unpaired on unbind. */
   watchClassicMac: string | null;
 
@@ -115,13 +137,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
   distanceTargetSwitch: d.distanceTargetSwitch,
   units: "metric",
   clock24h: true,
+  dateFormat: "yyyyMmDd",
   fahrenheit: d.fahrenheit === 1,
   autoRateCheck: d.autoRateCheck,
-  alertHeartRateOn: d.alertHeartRateOn,
+  heartRateInterval: 10,
+  alertHighHeartRate: d.alertHeartRateOn,
+  alertLowHeartRate: d.alertHeartRateOn,
   maxHeart: d.maxHeart,
   minHeart: d.minHeart,
   oxygenOpen: d.oxygenOpen,
   oxygenInterval: d.oxygenInterval,
+  oxygenLowAlert: false,
+  oxygenLowLimit: 90,
   oxygenStartMinute: d.oxygenStartMinute,
   oxygenEndMinute: d.oxygenEndMinute,
   moodPressureOpen: d.moodPressureOpen,
@@ -132,12 +159,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sedentaryDuration: d.sedentaryDurationl,
   sedentaryStartMinute: d.sedentaryStartMinute,
   sedentaryEndMinute: d.sedentaryEndMinute,
+  sedentaryDays: 127,
+  disturbAllDay: false,
   disturbOpen: d.disturbOpen,
   disturbStartMinute: d.disturbStartMinute,
   disturbEndMinute: d.disturbEndMinute,
   handBrightScreen: d.handBrightScreenSwitchOpen,
   offScreenTime: 0,
   findPhoneSwitch: d.watchFindPhoneOpen,
+  disconnectRemind: null,
   watchClassicMac: null,
   notifyMessageSwitch: false,
   notifyOthers: false,
@@ -159,6 +189,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 const NULLABLE: ReadonlySet<keyof AppSettings> = new Set<keyof AppSettings>([
   "watchUserId",
   "watchClassicMac",
+  "disconnectRemind",
   "weatherPlace",
   "budsBaseMasterGainDb",
 ]);
@@ -166,11 +197,14 @@ const NULLABLE: ReadonlySet<keyof AppSettings> = new Set<keyof AppSettings>([
 const NULLABLE_TYPE: Partial<Record<keyof AppSettings, string>> = {
   watchUserId: "string",
   watchClassicMac: "string",
+  disconnectRemind: "boolean",
   budsBaseMasterGainDb: "number",
 };
 
 const ONE_OF: Partial<Record<keyof AppSettings, readonly unknown[]>> = {
   units: ["metric", "imperial"],
+  dateFormat: DATE_FORMATS,
+  oxygenLowLimit: S7_CAPABILITIES.oxygenAlertPercents,
   appearance: ["system", "light", "dark"],
   weekStart: WEEK_STARTS,
 };
@@ -186,12 +220,16 @@ const isPlace = (value: unknown): value is WeatherPlace => {
   );
 };
 
+/** At least one day, and nothing but day bits. */
+export const isWeekDays = (bits: number) => Number.isInteger(bits) && bits >= 1 && bits <= 0x7f;
+
 function keeps(key: keyof AppSettings, value: unknown): boolean {
   if (value === null) return NULLABLE.has(key);
   if (key === "weatherPlace") return isPlace(value);
   const expected = NULLABLE_TYPE[key] ?? typeof DEFAULT_SETTINGS[key];
   if (typeof value !== expected) return false;
   if (typeof value === "number" && !Number.isFinite(value)) return false;
+  if (key === "sedentaryDays") return isWeekDays(value as number);
   return ONE_OF[key]?.includes(value) ?? true;
 }
 

@@ -75,6 +75,9 @@ describe("time", () => {
   test("setTimeDisplay", () => {
     expect(bytes(settings.setTimeDisplay(2).out)).toBe("01 A3 04 01 01 08 01 02");
     expect(bytes(settings.setTimeDisplay(1, 0).out)).toBe("01 A3 08 01 01");
+    expect(bytes(settings.setTimeDisplay(2, settings.DATE_FORMAT.ddMmYyyy).out)).toBe(
+      "01 A3 04 01 03 08 01 02",
+    );
   });
 });
 
@@ -176,6 +179,12 @@ describe("DND", () => {
     const sent = bytes(settings.setDoNotDisturb(config).out);
     expect(sent).toBe("01 EA AB 01 08 00 01 16 00 08 00 01 01");
     expect(settings.decodeDoNotDisturb(fromHex(sent))).toEqual(config);
+  });
+
+  test("all day keeps the schedule bytes", () => {
+    expect(bytes(settings.setDoNotDisturb({ ...config, allDay: true }).out)).toBe(
+      "01 EA AB 01 08 01 01 16 00 08 00 01 01",
+    );
   });
 
   test("short reply gives defaults", () => {

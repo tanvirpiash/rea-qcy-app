@@ -1,11 +1,10 @@
 import { AlarmClock, Plus, Trash2 } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import {
   Button,
   Card,
-  Chip,
   confirm,
   EmptyState,
   IconButton,
@@ -25,24 +24,19 @@ import { DeviceNotice } from "../../devices/DeviceLink";
 import { haptic } from "../../../lib/haptics";
 import { type Alarm, S7_CAPABILITIES, WEEK_CYCLE } from "../../../protocols/watch";
 import { useSettingsStore } from "../../../store";
-import { radius, space, useTheme } from "../../../theme";
+import { radius, space } from "../../../theme";
 import { addAlarm, alarmAccess, type AlarmRead, setAlarmEnabled } from "../alarmAccess";
-import {
-  clockText,
-  freeSlot,
-  realAlarms,
-  removeAlarm,
-  repeatText,
-  upsertAlarm,
-  weekDays,
-} from "../format";
+import { clockText, freeSlot, realAlarms, removeAlarm, repeatText, upsertAlarm } from "../format";
 import { createListQueue } from "../listQueue";
 import { useWatchOnline, withWatch } from "../session";
-import { ConnectionBanner, TimeWheels } from "../ui";
+import { ConnectionBanner, DayPicker, TimeWheels } from "../ui";
 
 const { alarmSlots: SLOTS, alarmNameLength: NAME_LENGTH } = S7_CAPABILITIES.limits;
-/** The day buttons are 42: this reaches the 48 tap target without touching their neighbours. */
-const DAY_HIT_SLOP = { top: 3, bottom: 3, left: 2, right: 2 };
+const REPEAT_PRESETS = [
+  { label: "Once", days: WEEK_CYCLE.once },
+  { label: "Weekdays", days: WEEK_CYCLE.workdays },
+  { label: "Every day", days: WEEK_CYCLE.everyday },
+];
 
 /** Outlives the screen, so a write still running when it is reopened keeps its turn. */
 async function readWatchAlarms() {
@@ -76,7 +70,6 @@ function AlarmSheet({
   onDelete(): void;
   onClose(): void;
 }) {
-  const { colors } = useTheme();
   const weekStart = useSettingsStore((s) => s.weekStart);
   const opened = useOpenCount(visible);
   return (
@@ -94,58 +87,12 @@ function AlarmSheet({
             value={draft.name ?? ""}
             onChangeText={(name) => onChange({ ...draft, name })}
           />
-          <View style={{ gap: space.sm }}>
-            <Text variant="label" tone="muted">
-              Repeat: {repeatText(draft.cycle, weekStart)}
-            </Text>
-            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              {weekDays(weekStart).map((day) => {
-                const on = (draft.cycle & day.bit) !== 0;
-                return (
-                  <Pressable
-                    key={day.name}
-                    accessibilityRole="checkbox"
-                    accessibilityLabel={day.name}
-                    accessibilityState={{ checked: on }}
-                    hitSlop={DAY_HIT_SLOP}
-                    onPress={() => {
-                      haptic.select();
-                      onChange({ ...draft, cycle: draft.cycle ^ day.bit });
-                    }}
-                    style={{
-                      width: 42,
-                      height: 42,
-                      borderRadius: radius.pill,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: on ? colors.accent : colors.surfaceRaised,
-                    }}
-                  >
-                    <Text variant="label" tone={on ? "onAccent" : "text"}>
-                      {day.short}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <View style={{ flexDirection: "row", gap: space.sm }}>
-              <Chip
-                label="Once"
-                selected={draft.cycle === WEEK_CYCLE.once}
-                onPress={() => onChange({ ...draft, cycle: WEEK_CYCLE.once })}
-              />
-              <Chip
-                label="Weekdays"
-                selected={draft.cycle === WEEK_CYCLE.workdays}
-                onPress={() => onChange({ ...draft, cycle: WEEK_CYCLE.workdays })}
-              />
-              <Chip
-                label="Every day"
-                selected={draft.cycle === WEEK_CYCLE.everyday}
-                onPress={() => onChange({ ...draft, cycle: WEEK_CYCLE.everyday })}
-              />
-            </View>
-          </View>
+          <DayPicker
+            title={`Repeat: ${repeatText(draft.cycle, weekStart)}`}
+            days={draft.cycle}
+            presets={REPEAT_PRESETS}
+            onChange={(cycle) => onChange({ ...draft, cycle })}
+          />
           <DeviceNotice kind="watch" note="Your changes stay here until it reconnects." />
           <Button label="Save" disabled={!editable} onPress={onSave} />
           {!isNew && (

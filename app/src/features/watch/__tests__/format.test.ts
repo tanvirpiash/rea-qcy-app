@@ -3,6 +3,10 @@ import { describe, expect, test } from "bun:test";
 import {
   cleanPhone,
   clockText,
+  dateFormatExample,
+  dateFormatLabel,
+  intervalOptions,
+  intervalText,
   freeSlot,
   lastSyncText,
   syncAgeText,
@@ -92,5 +96,37 @@ describe("other", () => {
 
   test("phone numbers keep digits and plus", () => {
     expect(cleanPhone("+880 (17) 12-34")).toBe("+880171234");
+  });
+});
+
+describe("hidden settings", () => {
+  test("interval text", () => {
+    expect(intervalText(10)).toBe("10 min");
+    expect(intervalText(60)).toBe("1 hour");
+    expect(intervalText(240)).toBe("4 hours");
+    expect(intervalText(90)).toBe("90 min");
+  });
+
+  test("a watch value outside the list is still offered", () => {
+    expect(intervalOptions([10, 30, 60], 5)).toEqual([5, 10, 30, 60]);
+    expect(intervalOptions([10, 30, 60], 30)).toEqual([10, 30, 60]);
+    expect(intervalOptions([10, 30], 0)).toEqual([10, 30]);
+  });
+
+  test("date format examples", () => {
+    // Wednesday 4 November 2026.
+    const date = new Date(2026, 10, 4);
+    expect(dateFormatExample("yyyyMmDd", date)).toBe("2026-11-04");
+    expect(dateFormatExample("ddMmYyyy", date)).toBe("04-11-2026");
+    expect(dateFormatExample("mmDdYyyy", date)).toBe("11-04-2026");
+    expect(dateFormatExample("mmDdE", date)).toBe("11-04 Wed");
+    expect(dateFormatLabel("ddMmYyyy", date)).toBe("Day first (04-11-2026)");
+  });
+
+  test("sedentary weekdays read in the week's order", () => {
+    expect(repeatText(WEEK_CYCLE.workdays, 6)).toBe("Weekdays");
+    expect(repeatText(WEEK_CYCLE.sat | WEEK_CYCLE.sun, 6)).toBe("Sat, Sun");
+    expect(repeatText(WEEK_CYCLE.sat | WEEK_CYCLE.sun, 1)).toBe("Sat, Sun");
+    expect(repeatText(WEEK_CYCLE.sun | WEEK_CYCLE.mon, 1)).toBe("Mon, Sun");
   });
 });

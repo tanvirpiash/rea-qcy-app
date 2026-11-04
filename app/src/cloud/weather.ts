@@ -12,6 +12,8 @@ type Num = number | string | undefined;
 
 export interface NowWeather {
   cityName?: string;
+  /** Local to the place, with its offset, such as `2026-11-02T12:21+06:00`. */
+  obsTime?: string;
   obsTimeLong?: number;
   temp?: Num;
   feelsLike?: Num;
@@ -21,8 +23,14 @@ export interface NowWeather {
   pressure?: Num;
   aqi?: Num;
   pm25?: Num;
+  /** Degrees from north. */
+  wind360?: Num;
+  /** 16-point compass in English, such as `NNW`. */
   windDir?: string;
+  /** Beaufort range, such as `1-3`. */
   windScale?: string;
+  /** km/h. */
+  windSpeed?: Num;
   weatherHour?: { fxTime: string; temp: Num; icon: string; text: string }[];
 }
 
@@ -34,8 +42,13 @@ export interface DayForecast {
   iconNight?: string;
   textDay: string;
   textNight?: string;
+  /** `HH:mm` local to the place, on `fxDate`. Absent on a day without one (moonrise often). */
   sunrise?: string;
   sunset?: string;
+  moonrise?: string;
+  moonset?: string;
+  /** 800 new moon .. 807 waning crescent. */
+  moonPhaseIcon?: string;
   humidity?: Num;
   uvIndex?: Num;
 }
@@ -82,6 +95,58 @@ function hourlyForecast(
   }));
 }
 
+/** The watch's directions (spec 5a.14) for the 8 sectors clockwise from north. 0 is none. */
+const SECTORS = [8, 1, 2, 3, 4, 5, 6, 7];
+const COMPASS = "N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split(" ");
+
+/** Watch wind direction from degrees, or the compass name when the degrees are missing. */
+export function windDirection(now: NowWeather): number {
+  if (toInt(now.windSpeed, -1) === 0) return 0;
+  let degrees = Number.parseFloat(String(now.wind360 ?? ""));
+  if (!Number.isFinite(degrees)) {
+    const point = COMPASS.indexOf((now.windDir ?? "").trim().toUpperCase());
+    if (point < 0) return 0;
+    degrees = point * 22.5;
+  }
+  // Negative is the server's "variable": no single direction to show.
+  if (degrees < 0) return 0;
+  return SECTORS[Math.round((degrees % 360) / 45) % 8]!;
+}
+
+/** Lowest km/h of Beaufort forces 1..12. */
+const BEAUFORT_KMH = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118];
+
+/**
+ * Watch wind level: 0 is a breeze up to force 2, then 1 for force 3-4 up to 9 for 11-12. From the
+ * speed when there is one, otherwise the top of the Beaufort range.
+ */
+export function windLevel(now: NowWeather): number {
+  const speed = Number.parseFloat(String(now.windSpeed ?? ""));
+  const force = Number.isFinite(speed)
+    ? BEAUFORT_KMH.filter((kmh) => speed >= kmh).length
+    : toInt(now.windScale?.split("-").pop(), 0);
+  return Math.min(9, Math.max(0, force - 2));
+}
+
+const ZONE = /(?:[+-]\d{2}:\d{2}|Z)$/;
+
+/**
+ * Unix seconds for a place's `HH:mm` on `date`, in the place's own offset (taken from the
+ * observation time), or the phone's when the server gave none. 0 when absent: the watch's "none".
+ */
+export function placeTime(date: string, time: string | undefined, obsTime?: string): number {
+  if (!time || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{1,2}:\d{2}$/.test(time)) return 0;
+  const zone = ZONE.exec(obsTime ?? "")?.[0] ?? "";
+  const ms = Date.parse(`${date}T${time.padStart(5, "0")}:00${zone}`);
+  return Number.isNaN(ms) ? 0 : Math.floor(ms / 1000);
+}
+
+/** Server moon icons 800..807 are the watch's phases 1..8 in the same order. 0 is unknown. */
+export function moonPhase(icon: string | undefined): number {
+  const phase = toInt(icon, 0) - 799;
+  return phase >= 1 && phase <= 8 ? phase : 0;
+}
+
 /** Neutral values: the payload has no way to say "unknown". */
 const NOW_DEFAULTS = { pm25: 5, aqi: 200, humidity: 50 };
 
@@ -117,6 +182,9 @@ export function toWatchWeather(
     pm25: toInt(now.pm25, NOW_DEFAULTS.pm25),
     publishTime: Math.floor((now.obsTimeLong ?? options.now * 1000) / 1000),
     humidity: toInt(now.humidity, NOW_DEFAULTS.humidity),
+    windDirection: windDirection(now),
+    windLevel: windLevel(now),
+    uv: Math.max(0, toInt(days[0]?.uvIndex, 0)),
   };
   const pressure = toInt(now.pressure, 0);
   if (days.length < 7) return { today, pressure, future: null };
@@ -131,6 +199,13 @@ export function toWatchWeather(
         code: weatherCodeFromQWeather(day.iconDay ?? ""),
         highest: temp(toInt(day.tempMax, 0)),
         lowest: temp(toInt(day.tempMin, 0)),
+        sunrise: placeTime(day.fxDate, day.sunrise, now.obsTime),
+        sunset: placeTime(day.fxDate, day.sunset, now.obsTime),
+        moonRise: placeTime(day.fxDate, day.moonrise, now.obsTime),
+        moonSet: placeTime(day.fxDate, day.moonset, now.obsTime),
+        moonPhase: moonPhase(day.moonPhaseIcon),
+        humidity: Math.max(0, toInt(day.humidity, 0)),
+        uv: Math.max(0, toInt(day.uvIndex, 0)),
       })),
     },
   };
