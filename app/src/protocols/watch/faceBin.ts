@@ -194,9 +194,15 @@ export function readFacePreview(file: Uint8Array): FaceImage | null {
   return null;
 }
 
-/** Writes the file the way the gallery files are laid out, header CRC included. */
-export function encodeFaceBin(face: FaceBin): Uint8Array {
-  const elements = [...face.elements].sort((a, b) => a.type - b.type);
+/**
+ * Writes the file the way the gallery files are laid out, header CRC included. The gallery sorts
+ * the table by type; `keepOrder` writes it as given instead. The watch draws in table order after
+ * the background (checked on the watch), so the order decides what is drawn over what.
+ */
+export function encodeFaceBin(face: FaceBin, options: { keepOrder?: boolean } = {}): Uint8Array {
+  const elements = options.keepOrder
+    ? [...face.elements]
+    : [...face.elements].sort((a, b) => a.type - b.type);
   if (elements.length === 0 || elements.length > MAX_ELEMENTS) {
     throw new Error("a face needs 1 to 255 elements");
   }

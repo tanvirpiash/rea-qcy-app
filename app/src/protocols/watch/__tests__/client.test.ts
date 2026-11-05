@@ -1,3 +1,4 @@
+import { encodeFaceBin } from "../faceBin";
 import { describe, expect, test } from "bun:test";
 
 import { concat, fromHex, hex } from "../../../lib/bytes";
@@ -1085,6 +1086,38 @@ describe("multi-step transfers", () => {
     await client.installWatchFace(new Uint8Array(300), { replaceId: "2" });
     expect(link.writtenHex[2]).toBe("01 E3 AB 05 0A 00 00 00 02 31 2E 30 2E 30 02");
     expect(link.writtenHex[3]).toBe("01 E3 AB 03 01 01");
+  });
+
+  test("install again: deletes the same face first, not the one picked to replace", async () => {
+    const { link, client } = uploader();
+    await client.connect();
+    const handler = link.onWrite;
+    const records = "00 00 00 00 01 31 2E 30 2E 30 04 00 00 00 02 31 2E 30 2E 30 04";
+    link.onWrite = (packet, l) => {
+      const text = hex(packet.subarray(0, 4), "");
+      if (text === "01E3AAAA") {
+        for (const p of fragment(0x01e3, 0xaaaa, fromHex("AA 02 02 02 1C AA 03 02 02 1C"), 64))
+          l.notify(p);
+      } else if (text === "01E3AA0B") {
+        for (const p of fragment(0x01e3, 0xaa0b, fromHex(records), 64)) l.notify(p);
+      } else handler(packet, l);
+    };
+    link.writes = [];
+    const file = encodeFaceBin({
+      id: 2,
+      width: 466,
+      height: 466,
+      elements: [
+        {
+          type: 17,
+          x: 0,
+          y: 0,
+          images: [{ width: 2, height: 2, format: 0x0200, pixels: new Uint8Array(8) }],
+        },
+      ],
+    });
+    await client.installWatchFace(file, { replaceId: "1" });
+    expect(link.writtenHex[2]).toBe("01 E3 AB 05 0A 00 00 00 02 31 2E 30 2E 30 02");
   });
 
   test("install refuses a file over the watch limit", async () => {

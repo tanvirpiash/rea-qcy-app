@@ -1288,8 +1288,15 @@ export class WatchClient {
       }
       const installed = await s.exec(faces.getWatchFaceInfo(this.faceRecordSize));
       const deletable = installed.filter((f) => f.type & faces.FACE_TYPE.deletable);
-      if (deletable.length >= 2) {
-        const victim = deletable.find((f) => f.id === options.replaceId) ?? deletable[0]!;
+      // The same face already there (installing it again): it goes, and frees its own slot.
+      const header = faces.parseFaceFile(file);
+      const same = header.ok ? deletable.find((f) => f.id === String(header.header.id)) : undefined;
+      const victim =
+        same ??
+        (deletable.length >= 2
+          ? (deletable.find((f) => f.id === options.replaceId) ?? deletable[0]!)
+          : undefined);
+      if (victim) {
         await s.exec(faces.applyWatchFace(victim.id, victim.version, faces.FACE_OPERATE.delete));
       }
       await uploadFile(s, {
