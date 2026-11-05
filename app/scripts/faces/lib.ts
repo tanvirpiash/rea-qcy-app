@@ -107,7 +107,11 @@ function rgb565ToRgba(pixels: Uint8Array): Uint8Array {
  * The face as the watch would draw it: `shown` maps element type to the image indexes to draw,
  * side by side from the element's position, as the watch lays out numbers.
  */
-export function composite(elements: readonly FaceElement[], shown: Record<number, number[]>) {
+export function composite(
+  elements: readonly FaceElement[],
+  shown: Record<number, number[]>,
+  keepOrder = false,
+) {
   const face = new Uint8Array(SIZE * SIZE * 4);
   // Background first, then the rest in table order.
   const order = [...elements].sort((a, b) =>
@@ -115,7 +119,9 @@ export function composite(elements: readonly FaceElement[], shown: Record<number
       ? -1
       : b.type === FACE_ELEMENT.background
         ? 1
-        : a.type - b.type,
+        : keepOrder
+          ? 0
+          : a.type - b.type,
   );
   for (const e of order) {
     const indexes = e.type === FACE_ELEMENT.background ? [0] : shown[e.type];
@@ -171,13 +177,14 @@ export function writeFace(
   id: number,
   elements: FaceElement[],
   shown: Record<number, number[]>,
+  options: { keepOrder?: boolean } = {},
 ) {
-  const face = composite(elements, shown);
+  const face = composite(elements, shown, options.keepOrder);
   const all = [
     ...elements,
     { type: FACE_ELEMENT.preview, x: 0, y: 0, images: [galleryPreview(face)] },
   ];
-  const file = encodeFaceBin({ id, width: SIZE, height: SIZE, elements: all });
+  const file = encodeFaceBin({ id, width: SIZE, height: SIZE, elements: all }, options);
   const check = parseFaceFile(file);
   if (!check.ok) throw new Error(`built file fails its check: ${check.reason}`);
   mkdirSync(OUT, { recursive: true });
