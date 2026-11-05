@@ -53,11 +53,11 @@ export const isDeletableFace = (face: WatchFaceInfo) => (face.type & FACE_TYPE.d
 export const isPhotoFace = (face: WatchFaceInfo) => (face.type & FACE_TYPE.photo) !== 0;
 
 /**
- * Faces added from the phone: downloaded ones and the photo face. The watch reports its built-in
- * faces with only an id and a version, no name or picture, so they are not listed: they are picked
- * on the watch itself (owner decision).
+ * Downloaded faces, the ones the Faces list shows. The watch reports its built-in faces with only an
+ * id and a version, no name or picture, so they are picked on the watch itself; the photo face is
+ * handled on Use your photo (owner decisions).
  */
-export const isAddedFace = (face: WatchFaceInfo) => isDeletableFace(face) || isPhotoFace(face);
+export const isAddedFace = (face: WatchFaceInfo) => isDeletableFace(face) && !isPhotoFace(face);
 
 /** The vendor policy the client enforces: a third user face replaces one. */
 export const needsReplacement = (installed: readonly WatchFaceInfo[], limit: number) =>
