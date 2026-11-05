@@ -2,7 +2,7 @@
  * Faces kept on this phone: every face installed from the gallery or a file is saved here first and
  * sent from here, so it can go back on the watch later without the internet. The folder is the
  * list: one `<id>.bin` per face, named by the number in its header, which is also the id the watch
- * and the cloud use for it.
+ * and the cloud use for it, and beside it `<id>.png`, the preview the file carries itself.
  */
 
 import { Directory, File, Paths } from "expo-file-system";
@@ -10,16 +10,20 @@ import { create } from "zustand";
 
 import { parseFaceFile } from "../../protocols/watch";
 import { FaceFileError } from "./faceFile";
+import { facePreviewPng } from "./facePreview";
 
 export interface SavedFace {
   /** Header number, as text to compare with watch and cloud ids. */
   id: string;
   size: number;
   savedAt: number;
+  /** The file's own preview, for faces the gallery does not know. */
+  previewUri?: string;
 }
 
 const folder = () => new Directory(Paths.document, "faces");
 const fileOf = (id: string) => new File(folder(), `${id}.bin`);
+const previewOf = (id: string) => new File(folder(), `${id}.png`);
 const FACE_NAME = /^(\d+)\.bin$/;
 
 export const useSavedFaces = create<{ faces: SavedFace[] }>(() => ({ faces: [] }));
@@ -34,9 +38,16 @@ export function loadSavedFaces(): void {
         .list()
         .flatMap((entry) => {
           const id = entry instanceof File ? FACE_NAME.exec(entry.name)?.[1] : undefined;
-          return id && entry instanceof File
-            ? [{ id, size: entry.size ?? 0, savedAt: entry.modificationTime ?? 0 }]
-            : [];
+          if (!id || !(entry instanceof File)) return [];
+          const preview = previewOf(id);
+          return [
+            {
+              id,
+              size: entry.size ?? 0,
+              savedAt: entry.modificationTime ?? 0,
+              ...(preview.exists && { previewUri: preview.uri }),
+            },
+          ];
         })
         .sort((a, b) => b.savedAt - a.savedAt);
     }
@@ -52,8 +63,7 @@ export async function readSavedFace(id: string): Promise<Uint8Array | null> {
   if (!file.exists) return null;
   const bytes = await file.bytes();
   if (parseFaceFile(bytes).ok) return bytes;
-  file.delete();
-  loadSavedFaces();
+  deleteSavedFace(id);
   return null;
 }
 
@@ -71,12 +81,26 @@ export function saveFace(bytes: Uint8Array): Uint8Array {
   part.write(bytes);
   if (file.exists) file.delete();
   part.move(file);
+  savePreview(String(parsed.header.id), bytes);
   loadSavedFaces();
   return bytes;
 }
 
+/** A face without a readable preview simply shows none; the face itself is saved either way. */
+function savePreview(id: string, bytes: Uint8Array): void {
+  const preview = previewOf(id);
+  try {
+    if (preview.exists) preview.delete();
+    const png = facePreviewPng(bytes);
+    if (!png) return;
+    preview.create();
+    preview.write(png);
+  } catch (error) {
+    console.warn("Face preview not saved", error);
+  }
+}
+
 export function deleteSavedFace(id: string): void {
-  const file = fileOf(id);
-  if (file.exists) file.delete();
+  for (const file of [fileOf(id), previewOf(id)]) if (file.exists) file.delete();
   loadSavedFaces();
 }

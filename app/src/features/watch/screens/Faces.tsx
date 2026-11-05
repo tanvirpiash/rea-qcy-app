@@ -50,7 +50,9 @@ import {
   runFaceJob,
   useFaceStore,
 } from "../faces";
+import { bytesToBase64 } from "../../../ble/base64";
 import { checkFaceFile, type FaceFileResult } from "../faceFile";
+import { facePreviewPng } from "../facePreview";
 import { deleteSavedFaceText, type SavedFaceOrigin } from "../faceJob";
 import {
   deleteSavedFace,
@@ -138,6 +140,29 @@ function JobCard({ onFinish }: { onFinish?(): void } = {}) {
   );
 }
 
+/**
+ * The gallery's picture when the gallery knows the face, else the preview saved from the face's own
+ * file, so a face from a file shows itself too.
+ */
+function FaceThumb({ id, card, size = 56 }: { id: string; card?: DialCard; size?: number }) {
+  const { colors } = useTheme();
+  const local = useSavedFaces((s) => s.faces.find((f) => f.id === id)?.previewUri);
+  const source = card ? deviceImage(card.preview) : local ? { uri: local } : null;
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius.pill,
+        overflow: "hidden",
+        backgroundColor: colors.surfaceRaised,
+      }}
+    >
+      {source && <Image source={source} style={{ width: size, height: size }} contentFit="cover" />}
+    </View>
+  );
+}
+
 function FaceRow({ face, card }: { face: WatchFaceInfo; card?: DialCard }) {
   const { colors } = useTheme();
   const online = useWatchOnline();
@@ -176,23 +201,7 @@ function FaceRow({ face, card }: { face: WatchFaceInfo; card?: DialCard }) {
         paddingVertical: space.sm,
       }}
     >
-      <View
-        style={{
-          width: 56,
-          height: 56,
-          borderRadius: radius.pill,
-          overflow: "hidden",
-          backgroundColor: colors.surfaceRaised,
-        }}
-      >
-        {card && (
-          <Image
-            source={deviceImage(card.preview)}
-            style={{ width: 56, height: 56 }}
-            contentFit="cover"
-          />
-        )}
-      </View>
+      <FaceThumb id={face.id} card={card} />
       <View style={{ flex: 1 }}>
         <Text>{name}</Text>
         <Text variant="label" tone={current ? "accent" : "muted"}>
@@ -251,23 +260,7 @@ function SavedRow({
         paddingVertical: space.sm,
       }}
     >
-      <View
-        style={{
-          width: 56,
-          height: 56,
-          borderRadius: radius.pill,
-          overflow: "hidden",
-          backgroundColor: colors.surfaceRaised,
-        }}
-      >
-        {card && (
-          <Image
-            source={deviceImage(card.preview)}
-            style={{ width: 56, height: 56 }}
-            contentFit="cover"
-          />
-        )}
-      </View>
+      <FaceThumb id={face.id} card={card} />
       <View style={{ flex: 1 }}>
         <Text>{name}</Text>
         <Text variant="label" tone={onWatch && isCurrentFace(onWatch) ? "accent" : "muted"}>
@@ -464,6 +457,14 @@ interface PickedFace {
   check: FaceFileResult;
   /** Already in the faces folder. */
   saved?: boolean;
+  /** The file's own preview, as an image source; absent when the file carries none. */
+  preview?: string;
+}
+
+/** The preview inside a face file, as a data URI for the sheet. */
+function previewSource(bytes: Uint8Array): string | undefined {
+  const png = facePreviewPng(bytes);
+  return png ? `data:image/png;base64,${bytesToBase64(png)}` : undefined;
 }
 
 /** A .bin from the phone's storage. Checked before it is shown, so a bad file never sends. */
@@ -475,6 +476,7 @@ async function pickFaceFile(): Promise<PickedFace | null> {
     name: picked.result.name,
     bytes,
     check: checkFaceFile(bytes, useFaceStore.getState().params),
+    preview: previewSource(bytes),
   };
 }
 
@@ -527,6 +529,19 @@ function FileSheet({
     >
       {shown && (
         <View style={{ gap: space.md }}>
+          {shown.preview && (
+            <Image
+              source={{ uri: shown.preview }}
+              accessibilityLabel="Preview of this face"
+              style={{
+                width: 208,
+                height: 208,
+                borderRadius: radius.pill,
+                alignSelf: "center",
+              }}
+              contentFit="cover"
+            />
+          )}
           <Text variant="label" tone="muted">
             {[
               shown.name,
@@ -707,6 +722,7 @@ export function Faces() {
           bytes,
           check: checkFaceFile(bytes, useFaceStore.getState().params),
           saved: true,
+          preview: face.previewUri,
         });
       }),
       "Could not read that face",

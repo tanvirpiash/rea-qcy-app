@@ -1,6 +1,11 @@
-/** PNG to RGBA, for the photo face: the only way to reach pixels from expo-image-manipulator. */
+/**
+ * PNG to RGBA, for the photo face: the only way to reach pixels from expo-image-manipulator. And
+ * RGBA to PNG, for face previews read out of face files.
+ */
 
-import { unzlibSync } from "fflate";
+import { unzlibSync, zlibSync } from "fflate";
+
+import { crc32 } from "../../protocols/watch";
 
 export interface DecodedImage {
   width: number;
@@ -120,4 +125,40 @@ export function prepareFacePixels(
     }
   }
   return rgba;
+}
+
+/** 8-bit RGBA to PNG (filter 0, zlib). */
+export function encodePng(width: number, height: number, rgba: Uint8Array): Uint8Array {
+  const stride = width * 4;
+  const raw = new Uint8Array(height * (stride + 1));
+  for (let y = 0; y < height; y++) {
+    raw.set(rgba.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
+  }
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = new Uint8Array(12 + data.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, data.length);
+    for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+    out.set(data, 8);
+    view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const header = new Uint8Array(13);
+  const hv = new DataView(header.buffer);
+  hv.setUint32(0, width);
+  hv.setUint32(4, height);
+  header.set([8, 6, 0, 0, 0], 8);
+  const parts = [
+    Uint8Array.from(SIGNATURE),
+    chunk("IHDR", header),
+    chunk("IDAT", zlibSync(raw, { level: 6 })),
+    chunk("IEND", new Uint8Array(0)),
+  ];
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
 }
