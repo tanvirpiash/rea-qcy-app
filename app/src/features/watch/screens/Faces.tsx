@@ -1,5 +1,5 @@
 import { File } from "expo-file-system";
-import { Image } from "expo-image";
+import { Image, type ImageProps } from "expo-image";
 import { useRouter } from "expo-router";
 import { CloudOff, FileUp, ImagePlus, LayoutGrid, Trash2 } from "lucide-react-native";
 import { useEffect, useState } from "react";
@@ -51,7 +51,7 @@ import {
   useFaceStore,
 } from "../faces";
 import { bytesToBase64 } from "../../../ble/base64";
-import { checkFaceFile, type FaceFileResult } from "../faceFile";
+import { checkFaceFile } from "../faceFile";
 import { facePreviewPng } from "../facePreview";
 import { deleteSavedFaceText, type SavedFaceOrigin } from "../faceJob";
 import {
@@ -144,10 +144,14 @@ function JobCard({ onFinish }: { onFinish?(): void } = {}) {
  * The gallery's picture when the gallery knows the face, else the preview saved from the face's own
  * file, so a face from a file shows itself too.
  */
+function useThumbSource(id: string, card?: DialCard) {
+  const local = useSavedFaces((s) => s.faces.find((f) => f.id === id)?.previewUri);
+  return card ? deviceImage(card.preview) : local ? { uri: local } : null;
+}
+
 function FaceThumb({ id, card, size = 56 }: { id: string; card?: DialCard; size?: number }) {
   const { colors } = useTheme();
-  const local = useSavedFaces((s) => s.faces.find((f) => f.id === id)?.previewUri);
-  const source = card ? deviceImage(card.preview) : local ? { uri: local } : null;
+  const source = useThumbSource(id, card);
   return (
     <View
       style={{
@@ -222,21 +226,36 @@ function FaceRow({ face, card }: { face: WatchFaceInfo; card?: DialCard }) {
   );
 }
 
+/** Saved rows fly their own thumbnail, so the gallery tile of the same face stays put. */
+const savedHero = (id: string) => `saved:${id}`;
+
 function SavedRow({
   face,
   card,
   origin,
-  onInstall,
+  onOpen,
 }: {
   face: SavedFace;
   card?: DialCard;
   origin: SavedFaceOrigin;
-  onInstall(face: SavedFace): void;
+  onOpen(face: SavedFace, card?: DialCard): void;
 }) {
   const { colors } = useTheme();
-  const online = useWatchOnline();
   const onWatch = useFaceStore((s) => s.installed.find((f) => f.id === face.id));
   const name = `Face ${card?.name ?? face.id}`;
+  const hero = useHeroSource(savedHero(face.id), "sheet");
+  const source = useThumbSource(face.id, card);
+  const open = () =>
+    source
+      ? hero.fly(
+          <Image
+            source={source}
+            style={{ flex: 1, borderRadius: radius.pill }}
+            contentFit="cover"
+          />,
+          () => onOpen(face, card),
+        )
+      : onOpen(face, card);
   const remove = async () => {
     const yes = await confirm({
       title: "Delete from this phone?",
@@ -260,23 +279,31 @@ function SavedRow({
         paddingVertical: space.sm,
       }}
     >
-      <FaceThumb id={face.id} card={card} />
-      <View style={{ flex: 1 }}>
-        <Text>{name}</Text>
-        <Text variant="label" tone={onWatch && isCurrentFace(onWatch) ? "accent" : "muted"}>
-          {[
-            onWatch
-              ? isCurrentFace(onWatch)
-                ? "On your watch now"
-                : "On your watch"
-              : `${Math.round(face.size / 1024)} KB`,
-            origin === "file" && "From a file",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </Text>
-      </View>
-      {!onWatch && online && <Chip label="Install" onPress={() => onInstall(face)} />}
+      <ScalePressable
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${name}`}
+        onPress={open}
+        style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: space.md }}
+      >
+        <HeroAnchor source={hero}>
+          <FaceThumb id={face.id} card={card} />
+        </HeroAnchor>
+        <View style={{ flex: 1 }}>
+          <Text>{name}</Text>
+          <Text variant="label" tone={onWatch && isCurrentFace(onWatch) ? "accent" : "muted"}>
+            {[
+              onWatch
+                ? isCurrentFace(onWatch)
+                  ? "On your watch now"
+                  : "On your watch"
+                : `${Math.round(face.size / 1024)} KB`,
+              origin === "file" && "From a file",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+        </View>
+      </ScalePressable>
       <ScalePressable
         accessibilityLabel={`Delete ${name} from this phone`}
         hitSlop={14}
@@ -289,10 +316,11 @@ function SavedRow({
 }
 
 /**
- * Faces kept on this phone, from the gallery or a file. Ones already on the watch are applied from
- * On your watch. The gallery's answer tells which can be downloaded again.
+ * Faces kept on this phone, from the gallery or a file. Tapping one opens its sheet to install it,
+ * or install it again; switching to a face already on the watch is done from On your watch. The
+ * gallery's answer tells which can be downloaded again.
  */
-function Saved({ onInstall }: { onInstall(face: SavedFace): void }) {
+function Saved({ onOpen }: { onOpen(face: SavedFace, card?: DialCard): void }) {
   const faces = useSavedFaces((s) => s.faces);
   const { data: cards } = useDialsByIds(faces.map((f) => f.id));
   if (faces.length === 0) return null;
@@ -306,7 +334,7 @@ function Saved({ onInstall }: { onInstall(face: SavedFace): void }) {
             face={face}
             card={card}
             origin={card ? "gallery" : cards ? "file" : "unknown"}
-            onInstall={onInstall}
+            onOpen={onOpen}
           />
         );
       })}
@@ -387,78 +415,69 @@ function ReplacePicker({
 /** The number in the face file's header, which the cloud also lists as `sortPage` and `name`. */
 const faceKey = (dial: DialCard) => String(dial.sortPage ?? dial.name);
 
-function Detail({ dial, onClose }: { dial: DialCard | null; onClose(): void }) {
-  const download = useDialDownload();
-  const installed = useFaceStore((s) => s.installed);
-  const job = useFaceStore((s) => s.job);
-  const [replaceId, setReplaceId] = useState<string | undefined>();
-  const [shown, setShown] = useState(dial);
-  useEffect(() => {
-    if (dial) setShown(dial);
-    setReplaceId(undefined);
-  }, [dial]);
-  const full = needsReplacement(installed, USER_FACES);
-  const busy = job?.phase === "downloading" || job?.phase === "sending";
-  const saved = useSavedFaces((s) => s.faces.some((f) => shown && f.id === faceKey(shown)));
-
-  const install = async () => {
-    if (!shown) return;
-    const target = shown;
-    const ok = await runFaceJob(
-      String(target.id),
-      `Face ${target.name}`,
-      async () =>
-        (await readSavedFace(faceKey(target))) ?? saveFace(await download.mutateAsync(target)),
-      (client, file, onProgress) => client.installWatchFace(file, { replaceId, onProgress }),
-      { replacing: full },
-    );
-    if (ok) haptic.success();
-    else haptic.warning();
-  };
-
-  return (
-    <Sheet hero visible={dial !== null} onClose={onClose} title={shown ? `Face ${shown.name}` : ""}>
-      {shown && (
-        <View style={{ gap: space.md }}>
-          <View style={{ alignItems: "center" }}>
-            <HeroTarget id={`face:${shown.id}`}>
-              <Image
-                source={deviceImage(shown.preview)}
-                accessibilityLabel={`Preview of face ${shown.name}`}
-                style={{ width: 208, height: 208, borderRadius: radius.pill }}
-                contentFit="cover"
-              />
-            </HeroTarget>
-          </View>
-          <Text variant="label" tone="muted" style={{ textAlign: "center" }}>
-            {[shown.styleName, shown.fileSize.trim(), saved && "Saved on this phone"]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
-          {job?.key === String(shown.id) ? (
-            <JobCard onFinish={onClose} />
-          ) : (
-            <>
-              {full && <ReplacePicker replaceId={replaceId} onPick={setReplaceId} />}
-              <DeviceGate kind="watch" icon={LayoutGrid} note="Installing needs the watch." compact>
-                <Button label="Install on watch" disabled={busy} onPress={() => void install()} />
-              </DeviceGate>
-            </>
-          )}
-        </View>
-      )}
-    </Sheet>
-  );
+/** What the face sheet shows and installs, wherever the face came from. */
+interface SheetFace {
+  /** The number the watch and the saved faces know it by. */
+  id: string;
+  /** Install job key: a running install of this face shows in its sheet. */
+  job: string;
+  title: string;
+  preview?: ImageProps["source"];
+  /** The flight the preview takes over: a gallery tile's or a saved row's. */
+  hero: string;
+  details: (string | false | null | undefined)[];
+  /** Why this file cannot go on the watch, when it cannot. */
+  problem?: string;
+  /** The file to send, saved on the phone first. */
+  prepare(): Promise<Uint8Array>;
+  /** Checked again just before sending: the watch's size may not have been known before. */
+  recheck?(): string | null;
 }
 
-interface PickedFace {
-  name: string;
-  bytes: Uint8Array;
-  check: FaceFileResult;
-  /** Already in the faces folder. */
-  saved?: boolean;
-  /** The file's own preview, as an image source; absent when the file carries none. */
-  preview?: string;
+/** A gallery face; installs from the saved copy when there is one, else downloads and saves it. */
+function galleryFace(
+  dial: DialCard,
+  download: (dial: DialCard) => Promise<Uint8Array>,
+  hero = `face:${dial.id}`,
+): SheetFace {
+  return {
+    id: faceKey(dial),
+    job: String(dial.id),
+    title: `Face ${dial.name}`,
+    preview: deviceImage(dial.preview),
+    hero,
+    details: [dial.styleName, dial.fileSize.trim()],
+    prepare: async () => (await readSavedFace(faceKey(dial))) ?? saveFace(await download(dial)),
+  };
+}
+
+/** A face file: picked from the phone's storage, or one already saved here. */
+function fileFace(
+  bytes: Uint8Array,
+  options: { name?: string; preview?: string; saved?: boolean },
+): SheetFace {
+  const check = checkFaceFile(bytes, useFaceStore.getState().params);
+  const header = check.ok ? check.header : null;
+  const id = header ? String(header.id) : (options.name ?? "file");
+  const recheck = () => {
+    const again = checkFaceFile(bytes, useFaceStore.getState().params);
+    return again.ok ? null : again.message;
+  };
+  return {
+    id,
+    job: `file:${id}`,
+    title: header ? `Face ${header.id}` : "Face file",
+    preview: options.preview ? { uri: options.preview } : undefined,
+    hero: savedHero(id),
+    details: [
+      options.name,
+      `${Math.round(bytes.length / 1024)} KB`,
+      header && `${header.width} x ${header.height}`,
+    ],
+    problem: check.ok ? undefined : check.message,
+    prepare: async () => (options.saved ? bytes : saveFace(bytes)),
+    recheck,
+  };
 }
 
 /** The preview inside a face file, as a data URI for the sheet. */
@@ -468,52 +487,54 @@ function previewSource(bytes: Uint8Array): string | undefined {
 }
 
 /** A .bin from the phone's storage. Checked before it is shown, so a bad file never sends. */
-async function pickFaceFile(): Promise<PickedFace | null> {
+async function pickFaceFile(): Promise<SheetFace | null> {
   const picked = await File.pickFileAsync({ mimeTypes: "*/*" });
   if (picked.canceled) return null;
   const bytes = await picked.result.bytes();
-  return {
-    name: picked.result.name,
-    bytes,
-    check: checkFaceFile(bytes, useFaceStore.getState().params),
-    preview: previewSource(bytes),
-  };
+  return fileFace(bytes, { name: picked.result.name, preview: previewSource(bytes) });
 }
 
-function FileSheet({
-  picked,
+/** One sheet for every face: from the gallery, saved on the phone or picked from a file. */
+function FaceSheet({
+  face,
   onClose,
   onPickAgain,
 }: {
-  picked: PickedFace | null;
+  face: SheetFace | null;
   onClose(): void;
-  onPickAgain(): void;
+  /** Offered when a picked file cannot be installed. */
+  onPickAgain?(): void;
 }) {
   const installed = useFaceStore((s) => s.installed);
   const job = useFaceStore((s) => s.job);
   const [replaceId, setReplaceId] = useState<string | undefined>();
-  const [shown, setShown] = useState(picked);
+  // Kept while the sheet closes, so it does not empty mid-animation.
+  const [shown, setShown] = useState(face);
+  const [problem, setProblem] = useState(face?.problem);
   useEffect(() => {
-    if (picked) setShown(picked);
+    if (face) {
+      setShown(face);
+      setProblem(face.problem);
+    }
     setReplaceId(undefined);
-  }, [picked]);
+  }, [face]);
   const full = needsReplacement(installed, USER_FACES);
   const busy = job?.phase === "downloading" || job?.phase === "sending";
-  const header = shown?.check.ok ? shown.check.header : null;
+  const saved = useSavedFaces((s) => s.faces.some((f) => shown && f.id === shown.id));
+  const onWatch = installed.some((f) => shown && f.id === shown.id);
+  const running = shown !== null && job?.key === shown.job;
 
   const install = async () => {
-    if (!shown || !header) return;
-    const { bytes, saved } = shown;
-    // The watch's size may have been unknown at pick time.
-    const check = checkFaceFile(bytes, useFaceStore.getState().params);
-    if (!check.ok) {
-      setShown({ ...shown, check });
+    if (!shown) return;
+    const stop = shown.recheck?.();
+    if (stop) {
+      setProblem(stop);
       return;
     }
     const ok = await runFaceJob(
-      `file:${header.id}`,
-      `Face ${header.id}`,
-      async () => (saved ? bytes : saveFace(bytes)),
+      shown.job,
+      shown.title,
+      shown.prepare,
       (client, file, onProgress) => client.installWatchFace(file, { replaceId, onProgress }),
       { replacing: full },
     );
@@ -522,50 +543,48 @@ function FileSheet({
   };
 
   return (
-    <Sheet
-      visible={picked !== null}
-      onClose={onClose}
-      title={header ? `Face ${header.id}` : "Face file"}
-    >
+    <Sheet hero visible={face !== null} onClose={onClose} title={shown?.title ?? ""}>
       {shown && (
         <View style={{ gap: space.md }}>
           {shown.preview && (
-            <Image
-              source={{ uri: shown.preview }}
-              accessibilityLabel="Preview of this face"
-              style={{
-                width: 208,
-                height: 208,
-                borderRadius: radius.pill,
-                alignSelf: "center",
-              }}
-              contentFit="cover"
-            />
+            <View style={{ alignItems: "center" }}>
+              <HeroTarget id={shown.hero}>
+                <Image
+                  source={shown.preview}
+                  accessibilityLabel={`Preview of ${shown.title}`}
+                  style={{ width: 208, height: 208, borderRadius: radius.pill }}
+                  contentFit="cover"
+                />
+              </HeroTarget>
+            </View>
           )}
-          <Text variant="label" tone="muted">
-            {[
-              shown.name,
-              `${Math.round(shown.bytes.length / 1024)} KB`,
-              header && `${header.width} x ${header.height}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+          <Text variant="label" tone="muted" style={{ textAlign: "center" }}>
+            {[...shown.details, saved && "Saved on this phone"].filter(Boolean).join(" · ")}
           </Text>
-          {header && job?.key === `file:${header.id}` ? (
+          {onWatch && !running && (
+            <Text variant="label" tone="muted">
+              This face is on your watch. Installing again replaces it there.
+            </Text>
+          )}
+          {running ? (
             <JobCard onFinish={onClose} />
-          ) : shown.check.ok ? (
-            <>
-              {full && <ReplacePicker replaceId={replaceId} onPick={setReplaceId} />}
-              <DeviceGate kind="watch" icon={LayoutGrid} note="Installing needs the watch." compact>
-                <Button label="Install on watch" disabled={busy} onPress={() => void install()} />
-              </DeviceGate>
-            </>
-          ) : (
+          ) : problem ? (
             <Notice
-              messages={[shown.check.message]}
-              actionLabel="Choose another file"
+              messages={[problem]}
+              actionLabel={onPickAgain && "Choose another file"}
               onAction={onPickAgain}
             />
+          ) : (
+            <>
+              {full && !onWatch && <ReplacePicker replaceId={replaceId} onPick={setReplaceId} />}
+              <DeviceGate kind="watch" icon={LayoutGrid} note="Installing needs the watch." compact>
+                <Button
+                  label={onWatch ? "Install again" : "Install on watch"}
+                  disabled={busy}
+                  onPress={() => void install()}
+                />
+              </DeviceGate>
+            </>
           )}
         </View>
       )}
@@ -698,47 +717,45 @@ export function Faces() {
   const { colors } = useTheme();
   const online = useWatchOnline();
   const seq = useWatchStore((s) => s.faceReportSeq);
+  const download = useDialDownload();
   const [styleType, setStyleType] = useState<number>(ALL_STYLES);
-  const [open, setOpen] = useState<DialCard | null>(null);
-  const [picked, setPicked] = useState<PickedFace | null>(null);
+  const [sheet, setSheet] = useState<{ face: SheetFace; picked?: boolean } | null>(null);
   const chooseFile = () =>
     toastOnFailure(
-      pickFaceFile().then((face) => face && setPicked(face)),
+      pickFaceFile().then((face) => face && setSheet({ face, picked: true })),
       "Could not read that file",
     );
   useEffect(() => {
     if (online) void refreshFaces();
   }, [online, seq]);
   useEffect(loadSavedFaces, []);
-  const installSaved = (face: SavedFace) =>
-    toastOnFailure(
-      readSavedFace(face.id).then((bytes) => {
-        if (!bytes) {
-          toast("That face file is gone. Download it again.");
-          return;
-        }
-        setPicked({
-          name: "Saved on this phone",
-          bytes,
-          check: checkFaceFile(bytes, useFaceStore.getState().params),
-          saved: true,
-          preview: face.previewUri,
-        });
-      }),
-      "Could not read that face",
-    );
+  const openGallery = (dial: DialCard, hero?: string) =>
+    setSheet({ face: galleryFace(dial, (d) => download.mutateAsync(d), hero) });
+  const openSaved = (face: SavedFace, card?: DialCard) =>
+    card
+      ? openGallery(card, savedHero(face.id))
+      : toastOnFailure(
+          readSavedFace(face.id).then((bytes) => {
+            if (!bytes) {
+              toast("That face file is gone. Download it again.");
+              return;
+            }
+            setSheet({ face: fileFace(bytes, { preview: face.previewUri, saved: true }) });
+          }),
+          "Could not read that face",
+        );
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ListHeaderBar title="Faces" />
       <Gallery
         styleType={styleType}
         onStyle={setStyleType}
-        onOpen={setOpen}
+        onOpen={(dial) => openGallery(dial)}
         header={
           <View style={{ gap: space.md }}>
             <ConnectionBanner offlineNote="You can still browse the gallery. Installing needs the watch." />
             <JobCard />
-            <Saved onInstall={installSaved} />
+            <Saved onOpen={openSaved} />
             <Installed />
             <Card
               onPress={() => router.push("/watch/photo-face")}
@@ -767,14 +784,17 @@ export function Faces() {
           </View>
         }
       />
-      <Detail dial={open} onClose={() => setOpen(null)} />
-      <FileSheet
-        picked={picked}
-        onClose={() => setPicked(null)}
-        onPickAgain={() => {
-          setPicked(null);
-          chooseFile();
-        }}
+      <FaceSheet
+        face={sheet?.face ?? null}
+        onClose={() => setSheet(null)}
+        onPickAgain={
+          sheet?.picked
+            ? () => {
+                setSheet(null);
+                chooseFile();
+              }
+            : undefined
+        }
       />
     </View>
   );
