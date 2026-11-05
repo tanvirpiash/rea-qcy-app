@@ -51,6 +51,7 @@ import {
   useFaceStore,
 } from "../faces";
 import { checkFaceFile, type FaceFileResult } from "../faceFile";
+import { deleteSavedFaceText, type SavedFaceOrigin } from "../faceJob";
 import {
   deleteSavedFace,
   loadSavedFaces,
@@ -165,7 +166,7 @@ function FaceRow({ face, card }: { face: WatchFaceInfo; card?: DialCard }) {
     });
     if (done) await refreshFaces();
   };
-  const name = card?.name ? `Face ${card.name}` : "Downloaded face";
+  const name = `Face ${card?.name ?? face.id}`;
   return (
     <View
       style={{
@@ -215,10 +216,12 @@ function FaceRow({ face, card }: { face: WatchFaceInfo; card?: DialCard }) {
 function SavedRow({
   face,
   card,
+  origin,
   onInstall,
 }: {
   face: SavedFace;
   card?: DialCard;
+  origin: SavedFaceOrigin;
   onInstall(face: SavedFace): void;
 }) {
   const { colors } = useTheme();
@@ -228,9 +231,7 @@ function SavedRow({
   const remove = async () => {
     const yes = await confirm({
       title: "Delete from this phone?",
-      message: onWatch
-        ? "The face stays on your watch. Installing it again will need the internet."
-        : "Installing it again will need the internet.",
+      message: deleteSavedFaceText(origin, onWatch !== undefined),
       confirmLabel: "Delete",
       destructive: true,
     });
@@ -270,11 +271,16 @@ function SavedRow({
       <View style={{ flex: 1 }}>
         <Text>{name}</Text>
         <Text variant="label" tone={onWatch && isCurrentFace(onWatch) ? "accent" : "muted"}>
-          {onWatch
-            ? isCurrentFace(onWatch)
-              ? "On your watch now"
-              : "On your watch"
-            : `${Math.round(face.size / 1024)} KB`}
+          {[
+            onWatch
+              ? isCurrentFace(onWatch)
+                ? "On your watch now"
+                : "On your watch"
+              : `${Math.round(face.size / 1024)} KB`,
+            origin === "file" && "From a file",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </Text>
       </View>
       {!onWatch && online && <Chip label="Install" onPress={() => onInstall(face)} />}
@@ -289,21 +295,28 @@ function SavedRow({
   );
 }
 
-/** Faces kept on this phone. Ones already on the watch are applied from On your watch. */
+/**
+ * Faces kept on this phone, from the gallery or a file. Ones already on the watch are applied from
+ * On your watch. The gallery's answer tells which can be downloaded again.
+ */
 function Saved({ onInstall }: { onInstall(face: SavedFace): void }) {
   const faces = useSavedFaces((s) => s.faces);
   const { data: cards } = useDialsByIds(faces.map((f) => f.id));
   if (faces.length === 0) return null;
   return (
-    <Section title="Downloaded faces">
-      {faces.map((face) => (
-        <SavedRow
-          key={face.id}
-          face={face}
-          card={cards?.find((c) => String(c.sortPage ?? c.name) === face.id)}
-          onInstall={onInstall}
-        />
-      ))}
+    <Section title="Saved faces">
+      {faces.map((face) => {
+        const card = cards?.find((c) => String(c.sortPage ?? c.name) === face.id);
+        return (
+          <SavedRow
+            key={face.id}
+            face={face}
+            card={card}
+            origin={card ? "gallery" : cards ? "file" : "unknown"}
+            onInstall={onInstall}
+          />
+        );
+      })}
     </Section>
   );
 }
@@ -350,7 +363,7 @@ function ReplacePicker({
   return (
     <View style={{ gap: space.sm }}>
       <Text variant="label" tone="muted">
-        The watch holds {USER_FACES} downloaded faces. Choose one to replace.
+        The watch has room for {USER_FACES} added faces. Choose one to replace.
       </Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
         {deletable.map((face, n) => {

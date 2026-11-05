@@ -53,9 +53,9 @@ export const isDeletableFace = (face: WatchFaceInfo) => (face.type & FACE_TYPE.d
 export const isPhotoFace = (face: WatchFaceInfo) => (face.type & FACE_TYPE.photo) !== 0;
 
 /**
- * Downloaded faces, the ones the Faces list shows. The watch reports its built-in faces with only an
- * id and a version, no name or picture, so they are picked on the watch itself; the photo face is
- * handled on Use your photo (owner decisions).
+ * Faces added from the gallery or a file, the ones On your watch lists. The watch reports its
+ * built-in faces with only an id and a version, no name or picture, so they are picked on the watch
+ * itself; the photo face is handled on Use your photo (owner decisions).
  */
 export const isAddedFace = (face: WatchFaceInfo) => isDeletableFace(face) && !isPhotoFace(face);
 

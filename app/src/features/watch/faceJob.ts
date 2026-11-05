@@ -25,3 +25,17 @@ export function faceFailureText(error: unknown, replacing: boolean): string {
 /** Sending again cannot fix a file that is too large or fails its own check. */
 export const canRetryFace = (error: unknown): boolean =>
   !(error instanceof WatchParameterError || error instanceof FaceFileError);
+
+/** Where a saved face can come back from. Unknown until the gallery has been asked. */
+export type SavedFaceOrigin = "gallery" | "file" | "unknown";
+
+/** Deleting a face the gallery does not have deletes the only copy, so it says so. */
+export function deleteSavedFaceText(origin: SavedFaceOrigin, onWatch: boolean): string {
+  const lost =
+    origin === "gallery"
+      ? "Installing it again will need the internet."
+      : origin === "file"
+        ? "This is the only copy: the gallery does not have this face."
+        : "If this face came from a file, this is the only copy.";
+  return onWatch ? `The face stays on your watch. ${lost}` : lost;
+}
