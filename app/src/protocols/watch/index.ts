@@ -24,6 +24,7 @@ export {
   type WatchConnectionState,
 } from "./client";
 export * from "./commands/alarms";
+export * from "./faceBin";
 export {
   buildImageFacePayload,
   crc32,
