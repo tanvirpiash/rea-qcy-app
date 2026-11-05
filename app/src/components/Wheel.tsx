@@ -1,11 +1,15 @@
 import { useRef, useState } from "react";
-import { ScrollView, type ScrollViewInstance, View } from "react-native";
+import { PixelRatio, ScrollView, type ScrollViewInstance, View } from "react-native";
 
 import { haptic } from "../lib/haptics";
 import { radius, useTheme } from "../theme";
 import { Text } from "./Text";
 
-const WHEEL_ROW = 48;
+/**
+ * Whole pixels: Android snaps in whole pixels, so at a display size where 48 dp is 118.8 px every
+ * row drifted 0.2 px from its snap point and a year 70 rows down stopped off its band.
+ */
+const WHEEL_ROW = PixelRatio.roundToNearestPixel(48);
 const WHEEL_ROWS = 3;
 
 /** One scrolling column, for times and dates. `value` is a row number. */
@@ -30,6 +34,10 @@ export function Wheel({
   const rowAt = (y: number) => Math.min(count - 1, Math.max(0, Math.round(y / WHEEL_ROW)));
   const settle = (y: number) => {
     const next = rowAt(y);
+    // A slow release can stop between rows: always rest exactly on the band.
+    if (Math.abs(y - next * WHEEL_ROW) > 0.5) {
+      scroll.current?.scrollTo({ y: next * WHEEL_ROW, animated: true });
+    }
     if (next !== value) {
       haptic.select();
       onChange(next);
