@@ -314,14 +314,19 @@ const dialFiles: DialFileStore = {
  */
 export const useDialDownload = () =>
   useMutation({
-    mutationFn: (dial: Pick<DialCard, "id" | "url">): Promise<Uint8Array> =>
-      fetchDialFile(
+    mutationFn: async (dial: Pick<DialCard, "id" | "url">): Promise<Uint8Array> => {
+      const name = `dial-v2-${dial.id}.bin`;
+      const bytes = await fetchDialFile(
         dialFiles,
-        `dial-v2-${dial.id}.bin`,
+        name,
         `dial-v2-${dial.id}.part`,
         dial.url,
         DIAL_DOWNLOAD_DEADLINE_MS,
-      ),
+      );
+      // The caller keeps the face in its own folder; the cache copy would only be a duplicate.
+      dialFiles.remove(name);
+      return bytes;
+    },
   });
 
 // ---- Control panel: the capture is the fallback, the server result replaces it ----

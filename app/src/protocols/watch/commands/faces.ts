@@ -331,3 +331,38 @@ export function buildImageFacePayload(
   out.set(block, 64);
   return out;
 }
+
+// ---- Face file (.bin) header, spec 5c.4 ----
+
+export const FACE_FILE_HEADER = 24;
+
+export interface FaceFileHeader {
+  /** The number the watch lists the face under. */
+  id: number;
+  width: number;
+  height: number;
+}
+
+export type FaceFileCheck =
+  | { ok: true; header: FaceFileHeader }
+  | { ok: false; reason: "not-a-face" | "damaged" };
+
+/** Reads the header of a face file. The body length and its CRC-32 must both match. */
+export function parseFaceFile(file: Uint8Array): FaceFileCheck {
+  if (file.length <= FACE_FILE_HEADER) return { ok: false, reason: "not-a-face" };
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  if (view.getUint32(4, true) !== file.length - FACE_FILE_HEADER) {
+    return { ok: false, reason: "not-a-face" };
+  }
+  if (view.getUint32(8, true) !== crc32(file.subarray(FACE_FILE_HEADER))) {
+    return { ok: false, reason: "damaged" };
+  }
+  return {
+    ok: true,
+    header: {
+      id: view.getUint32(0, true),
+      width: view.getUint16(12, true),
+      height: view.getUint16(14, true),
+    },
+  };
+}

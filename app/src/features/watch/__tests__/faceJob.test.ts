@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { WatchDisconnectedError, WatchParameterError } from "../../../protocols/watch/errors";
+import { FaceFileError } from "../faceFile";
 import { canRetryFace, faceFailureText } from "../faceJob";
 import { lockedCallModes } from "../format";
 
@@ -32,5 +33,13 @@ describe("lockedCallModes", () => {
     expect(lockedCallModes("reminder", false)).toEqual(["bluetooth"]);
     expect(lockedCallModes("off", false)).toEqual(["bluetooth"]);
     expect(lockedCallModes("bluetooth", false)).toEqual(["off", "reminder"]);
+  });
+});
+
+describe("a face file that fails its check", () => {
+  test("says why and cannot be retried", () => {
+    const error = new FaceFileError("damaged");
+    expect(faceFailureText(error, false)).toBe("This face file is damaged. Download it again.");
+    expect(canRetryFace(error)).toBe(false);
   });
 });
