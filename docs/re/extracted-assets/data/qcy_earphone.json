@@ -1,0 +1,824 @@
+{
+    "earphones": [
+        {
+            "id": 3,
+            "new": true,
+            "title": "T16",
+            "animifile": "T16",
+            "subTitle": "QCY-T16",
+            "vendorID": 19218,
+            "flageID": 21020,
+            "info": "QCY-T16",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_qt16_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_qt16_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_qt16_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_qt16_white.png",
+            "animationImgZip": "http://img.qcymall.com/t16_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_QT16_2.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "new": true,
+            "title": "HT01C",
+            "animifile": "HT01",
+            "subTitle": "QCY-HT01C",
+            "vendorID": 19649,
+            "flageID": 21020,
+            "info": "QCY-HT01C",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_ht01_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_ht01_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_ht01_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_HT01_white.png",
+            "animationImgZip": "http://img.qcymall.com/ht01_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_HT01_white.png",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "new": true,
+            "title": "HT03",
+            "animifile": "ht03w",
+            "subTitle": "QCY-HT03",
+            "vendorID": 19393,
+            "flageID": 21020,
+            "info": "QCY-HT03",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_ht03_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_ht03_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_ht03_box_.png",
+            "icon": "http://img.qcymall.com/app_qcy_ht03_white.png",
+            "animationImgZip": "http://img.qcymall.com/ht03w_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_HT03_white.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "new": true,
+            "title": "T13",
+            "animifile": "QT13",
+            "subTitle": "QCY-T13",
+            "vendorID": 19059,
+            "flageID": 21020,
+            "info": "QCY-T13",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_qt13_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_qt13_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_qt13_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_qt13_white.png",
+            "animationImgZip": "http://img.qcymall.com/qt13_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_qt13_white.png",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "new": true,
+            "title": "T12S",
+            "animifile": "QT12sa",
+            "subTitle": "QCY-QT12S",
+            "vendorID": 19908,
+            "flageID": 21020,
+            "info": "QCY-QT12S",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_qt12s_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_qt12s_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_qt12s_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_QT12S_white.png",
+            "animationImgZip": "http://img.qcymall.com/qt12sa_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_QT12S_2.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "new": true,
+            "title": "QT11S",
+            "animifile": "QT11SW",
+            "subTitle": "QCY-QT11S",
+            "vendorID": 19735,
+            "flageID": 21020,
+            "info": "QCY-QT11",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_qt11s_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_qt11s_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_qt11s_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_qt11s_white.png",
+            "animationImgZip": "http://img.qcymall.com/qt11sw_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_QT11_2.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "new": true,
+            "title": "QT12",
+            "animifile": "QT12",
+            "subTitle": "QCY-QT12",
+            "vendorID": 19058,
+            "flageID": 21020,
+            "info": "QCY-QT12",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_qt12_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_qt12_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_qt12_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_QT12_white.png",
+            "animationImgZip": "http://img.qcymall.com/qt12_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_QT12_2.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "new": true,
+            "title": "QT12",
+            "animifile": "QT12",
+            "subTitle": "QCY-QT12",
+            "vendorID": 19570,
+            "flageID": 21020,
+            "info": "QCY-QT12",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_qt12_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_qt12_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_qt12_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_QT12_white.png",
+            "animationImgZip": "http://img.qcymall.com/qt12_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_QT12_2.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "new": true,
+            "title": "T11",
+            "animifile": "QT10",
+            "subTitle": "QCY-T11",
+            "vendorID": 19906,
+            "flageID": 21020,
+            "info": "QCY-T11",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_qt10_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_qt10_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_qt10_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_QT11_white.png",
+            "animationImgZip": "http://img.qcymall.com/qt10_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_QT10_2.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "new": false,
+            "title": "HT01",
+            "animifile": "HT01",
+            "subTitle": "QCY-HT01",
+            "vendorID": 19873,
+            "flageID": 21020,
+            "info": "QCY-HT01",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_ht01_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_ht01_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_ht01_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_HT01_white.png",
+            "animationImgZip": "http://img.qcymall.com/ht01_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_HT01_white.png",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "new": false,
+            "title": "T10",
+            "animifile": "QT10",
+            "subTitle": "QCY-T10",
+            "vendorID": 19905,
+            "flageID": 21020,
+            "info": "QCY-T10",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_qt10_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_qt10_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_qt10_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_QT10_white.png",
+            "animationImgZip": "http://img.qcymall.com/qt10_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_QT10_2.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 17,
+            "new": false,
+            "title": "T8",
+            "animifile": "T8",
+            "subTitle": "QCY-T8",
+            "vendorID": 19569,
+            "flageID": 21020,
+            "info": "QCY-T8",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T8_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T8_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T8_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T8_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t8_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T8_1_w.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 17,
+            "new": false,
+            "title": "T8",
+            "animifile": "T8",
+            "subTitle": "QCY-T8",
+            "vendorID": 19574,
+            "flageID": 21020,
+            "info": "QCY-T8",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T8_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T8_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T8_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T8_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t8_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T8_1_w.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 17,
+            "new": false,
+            "title": "T8",
+            "animifile": "T8",
+            "subTitle": "QCY-T8",
+            "vendorID": 19576,
+            "flageID": 21020,
+            "info": "QCY-T8",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T8_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T8_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T8_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T8_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t8_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T8_1_w.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 19,
+            "new": false,
+            "title": "T8S",
+            "animifile": "T8",
+            "subTitle": "QCY-T8S",
+            "vendorID": 19842,
+            "flageID": 21020,
+            "info": "QCY-T8",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T8_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T8_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T8_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T8_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t8_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T8_1_w.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 12,
+            "new": false,
+            "title": "T8",
+            "animifile": "T8",
+            "subTitle": "QCY-T8",
+            "vendorID": 19826,
+            "flageID": 21020,
+            "info": "QCY-T8",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T8_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T8_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T8_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T8_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t8_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T8_1_w.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 11,
+            "new": false,
+            "title": "T7",
+            "animifile": "T7",
+            "subTitle": "QCY-T7",
+            "vendorID": 19825,
+            "flageID": 21020,
+            "info": "QCY-T7",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T7_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T7_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T7_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T7S_white.png",
+            "animationImgZip": "http://img.qcymall.com/t7_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T7_1_w.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 14,
+            "new": false,
+            "title": "T9",
+            "animifile": "T9",
+            "subTitle": "QCY-T9",
+            "vendorID": 19857,
+            "flageID": 21020,
+            "info": "QCY-T9",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_t9_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_t9_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_t9_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T9_white.png",
+            "animationImgZip": "http://img.qcymall.com/t9_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T9_2.gif",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 16,
+            "new": false,
+            "title": "M10",
+            "animifile": "T4",
+            "subTitle": "QCY-M10",
+            "vendorID": 19861,
+            "flageID": 21020,
+            "info": "QCY-M10",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T4_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T4_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T4_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_M10_white.png",
+            "animationImgZip": "http://img.qcymall.com/t4_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T4_2.gif",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 4,
+            "new": false,
+            "title": "T5 Pro",
+            "animifile": "T5",
+            "subTitle": "QCY-T5 Pro",
+            "vendorID": 19749,
+            "flageID": 21020,
+            "info": "QCY-T5 Pro",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "51,178,233",
+            "leftImg": "http://img.qcymall.com/app_qcy_T5_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T5_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T5_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T5_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t5_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T5_2.gif",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 0,
+            "new": false,
+            "title": "T5S",
+            "animifile": "T5",
+            "subTitle": "QCY-T5S",
+            "vendorID": 19746,
+            "flageID": 21020,
+            "info": "QCY-T5S",
+            "hasSwitch": 0,
+            "animation": "51,178,233",
+            "leftImg": "http://img.qcymall.com/app_qcy_T5_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T5_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T5_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T5_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t5_v1.zip",
+            "step": [
+                {
+                    "pic": "",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 15,
+            "new": true,
+            "title": "T2C",
+            "animifile": "T1S",
+            "subTitle": "QCY-T2C",
+            "vendorID": 19863,
+            "flageID": 21020,
+            "info": "QCY-T2C",
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T1S_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T1S_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T1S_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T1S_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t1s_v1.zip",
+            "step": [
+                {
+                    "pic": "",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 15,
+            "new": true,
+            "title": "T2C",
+            "animifile": "T1S",
+            "subTitle": "QCY-T2C",
+            "vendorID": 19863,
+            "flageID": 21020,
+            "info": "QCY-T2C",
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T1S_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T1S_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T1S_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T1S_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t1s_v1.zip",
+            "step": [
+                {
+                    "pic": "",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 2,
+            "new": false,
+            "title": "T3",
+            "animifile": "T3",
+            "subTitle": "QCY-T3",
+            "vendorID": 19748,
+            "flageID": 21020,
+            "info": "QCY-T3",
+            "hasSwitch": 1,
+            "animation": "51,177,232",
+            "leftImg": "http://img.qcymall.com/app_qcy_T3_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T3_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T3_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T3_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t3_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T3_1.gif",
+                    "describe": "Open lid and tap Next on the bottom",
+                    "action": "Next"
+                }
+            ]
+        },
+        {
+            "id": 3,
+            "new": false,
+            "title": "T1X",
+            "animifile": "T1S",
+            "subTitle": "QCY-T1X",
+            "vendorID": 19730,
+            "flageID": 21020,
+            "info": "QCY-T1X",
+            "hasSwitch": 1,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T1S_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T1S_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T1S_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T1S_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t1s_v1.zip",
+            "step": [
+                {
+                    "pic": "",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 1,
+            "new": false,
+            "title": "T4",
+            "animifile": "T4",
+            "subTitle": "QCY-T4",
+            "vendorID": 19761,
+            "flageID": 21020,
+            "info": "QCY-T4",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T4_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T4_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T4_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T4_white.png",
+            "animationImgZip": "http://img.qcymall.com/t4_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T4_2.gif",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 9,
+            "new": false,
+            "title": "T4",
+            "animifile": "T4",
+            "subTitle": "QCY-T4",
+            "vendorID": 19751,
+            "flageID": 21020,
+            "info": "QCY-T4",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T4_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T4_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T4_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T4_white.png",
+            "animationImgZip": "http://img.qcymall.com/t4_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T4_2.gif",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 5,
+            "new": false,
+            "title": "T6",
+            "animifile": "T6",
+            "subTitle": "QCY-T6",
+            "vendorID": 19747,
+            "flageID": 21020,
+            "info": "QCY-T6",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "49,175,230",
+            "icon": "http://img.qcymall.com/app_qcy_T6_white.png",
+            "animationImgZip": "http://img.qcymall.com/t6_v1.zip",
+            "leftImg": "http://img.qcymall.com/app_qcy_T6_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T6_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T6_box.png",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T6_2.gif",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 6,
+            "new": false,
+            "title": "T9S",
+            "animifile": "T9",
+            "subTitle": "QCY-T9S",
+            "vendorID": 19764,
+            "flageID": 21020,
+            "info": "QCY-T9S",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_t9_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_t9_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_t9_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T9_white.png",
+            "animationImgZip": "http://img.qcymall.com/t9_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T9_2.gif",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 15,
+            "new": false,
+            "title": "T1C",
+            "animifile": "T1C",
+            "subTitle": "QCY-T1C",
+            "vendorID": 19860,
+            "flageID": 21020,
+            "info": "QCY-T1C",
+            "hide": false,
+            "hasSwitch": 1,
+            "animation": "51,178,229",
+            "leftImg": "http://img.qcymall.com/app_qcy_t1c_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_t1c_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_t1c_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T1C_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t1c_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T1C_2.gif",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 12,
+            "new": false,
+            "title": "M18",
+            "animifile": "T8",
+            "subTitle": "QCY-M18",
+            "vendorID": 19572,
+            "flageID": 21020,
+            "info": "QCY-M18",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "46,136,227",
+            "leftImg": "http://img.qcymall.com/app_qcy_T8_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T8_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T8_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T8_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t8_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T8_1_w.gif",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 22,
+            "new": false,
+            "title": "T5",
+            "animifile": "T5",
+            "subTitle": "QCY-T5",
+            "vendorID": 19571,
+            "flageID": 21020,
+            "info": "QCY-T5",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "51,178,233",
+            "leftImg": "http://img.qcymall.com/app_qcy_T5_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T5_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T5_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T5_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t5_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T5_2.gif",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        },
+        {
+            "id": 22,
+            "new": false,
+            "title": "T5",
+            "animifile": "T5",
+            "subTitle": "QCY-T5",
+            "vendorID": 19057,
+            "flageID": 21020,
+            "info": "QCY-T5",
+            "hide": false,
+            "hasSwitch": 0,
+            "animation": "51,178,233",
+            "leftImg": "http://img.qcymall.com/app_qcy_T5_left.png",
+            "rightImg": "http://img.qcymall.com/app_qcy_T5_right.png",
+            "boxImg": "http://img.qcymall.com/app_qcy_T5_box.png",
+            "icon": "http://img.qcymall.com/app_qcy_T5_white.jpg",
+            "animationImgZip": "http://img.qcymall.com/t5_v1.zip",
+            "step": [
+                {
+                    "pic": "http://img.qcymall.com/app_qcy_step_T5_2.gif",
+                    "describe": "Open lid, pick up earbuds and tap Connecting on the bottom",
+                    "action": "Connect"
+                }
+            ]
+        }
+    ]
+}

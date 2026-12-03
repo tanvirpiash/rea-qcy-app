@@ -1,0 +1,27 @@
+{
+    "huawei": {
+        "videoUrl": "asset:///video/help_huawei.mp4",
+        "title": "Lock the APP in taskbar",
+        "info": "1. Open the list of system tasks. \n2. Drag to lock QCY APP."
+    },
+    "xiaomi": {
+        "videoUrl": "asset:///video/help_xiaomi.mov",
+        "title": "Lock the APP in taskbar",
+        "info": "1. Open the list of system tasks. \n2. Hold to lock QCY APP."
+    },
+    "oppo": {
+        "videoUrl": "asset:///video/help_oppo.mp4",
+        "title": "Lock the APP in taskbar",
+        "info": "1. Open the list of system tasks. \n2. Hold to lock QCY APP."
+    },
+    "vivo": {
+        "videoUrl": "asset:///video/help_vivo.mp4",
+        "title": "Lock the APP in taskbar",
+        "info": "1. Open the list of system tasks. \n2. Drag to lock QCY APP."
+    },
+    "qcydefault":{
+        "videoUrl": "asset:///video/help_huawei.mp4",
+        "title": "Lock the APP in taskbar",
+        "info": "1. Open the list of system tasks. \n2. Drag to lock QCY APP."
+    }
+}
